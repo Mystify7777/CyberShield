@@ -1,11 +1,11 @@
 import API from "../services/api";
-import { updateCachedUserProfile } from "./profileCache";
+import { updateCachedProfile } from "../services/profileStore";
 
 export const syncUserCoins = async () => {
   try {
     const { data } = await API.get("/users/profile");
     if (data.user) {
-      updateCachedUserProfile({
+      updateCachedProfile({
         coins: data.user.coins,
         dailyCoins: data.user.dailyCoins
       });
