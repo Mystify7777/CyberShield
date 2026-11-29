@@ -179,7 +179,7 @@ describe("Auth Routes", () => {
     expect(mocks.bcryptCompare).toHaveBeenCalledWith("secret123", "hashed-password");
     expect(mocks.addXP).toHaveBeenCalledTimes(1);
     expect(mocks.addCoins).toHaveBeenCalledTimes(1);
-    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it("rotates the refresh cookie and returns a new access token", async () => {
@@ -202,7 +202,7 @@ describe("Auth Routes", () => {
       save: vi.fn().mockResolvedValue(undefined)
     };
 
-    mocks.userFindOne.mockResolvedValue({
+    const loginUser = {
       _id: "user_3",
       email: "rita@example.com",
       password: "hashed-password",
@@ -211,7 +211,8 @@ describe("Auth Routes", () => {
       lastActive: new Date(),
       streak: 0,
       save: vi.fn().mockResolvedValue(undefined)
-    });
+    };
+    mocks.userFindOne.mockResolvedValue(loginUser);
     mocks.userFindById.mockResolvedValue(sessionUser);
     mocks.userFindByIdAndUpdate.mockImplementation(async (_id, update) => {
       sessionUser.refreshTokenVersion += update.$inc.refreshTokenVersion;
