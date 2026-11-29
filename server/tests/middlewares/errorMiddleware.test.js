@@ -76,7 +76,11 @@ describe("errorHandler", () => {
       message: expect.stringMatching(/^File too large\. Maximum allowed size is \d+MB\.$/),
       code: "FILE_TOO_LARGE"
     });
-    expect(logErrorMock).not.toHaveBeenCalled();
+    expect(logErrorMock).toHaveBeenCalledWith("HTTP", "Unhandled request error", {
+      method: "POST",
+      path: "/api/upload",
+      errorName: "MulterError"
+    });
   });
 
   it("preserves known safe upload errors", () => {
