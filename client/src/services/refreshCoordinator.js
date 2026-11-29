@@ -2,14 +2,13 @@ import axios from "axios";
 
 let refreshPromise = null;
 
-const refreshClient = axios.create({
+export const refreshClient = axios.create({
   withCredentials: true
 });
 
 /**
  * All refresh-cookie rotations must pass through this coordinator.
- * The promise is shared across startup restoration and 401 recovery so a
- * single cookie can never be rotated by two concurrent browser requests.
+ * Startup restoration and 401 recovery receive the same in-flight promise.
  */
 export const refreshSession = () => {
   if (!refreshPromise) {
