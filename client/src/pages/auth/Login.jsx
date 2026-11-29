@@ -35,8 +35,7 @@ export default function Login() {
       const authenticatedUser = await login(sanitizeObject(form));
       toast.success("Login successful");
 
-      const currentUser = JSON.parse(localStorage.getItem("user") || "null");
-      if (["ADMIN", "SUPER_ADMIN"].includes(currentUser?.role)) {
+      if (["ADMIN", "SUPER_ADMIN"].includes(authenticatedUser?.role)) {
         navigate("/admin");
       } else {
         navigate("/dashboard");
