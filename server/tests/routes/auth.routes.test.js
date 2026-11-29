@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   userFindOne: vi.fn(),
   userFindById: vi.fn(),
+  userFindByIdAndUpdate: vi.fn(),
   userCreate: vi.fn(),
   bcryptHash: vi.fn(),
   bcryptCompare: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock("../../src/models/User.js", () => ({
   default: {
     findOne: mocks.userFindOne,
     findById: mocks.userFindById,
+    findByIdAndUpdate: mocks.userFindByIdAndUpdate,
     create: mocks.userCreate
   }
 }));
@@ -143,6 +145,10 @@ describe("Auth Routes", () => {
     });
 
     mocks.userFindById.mockResolvedValue(sessionUser);
+    mocks.userFindByIdAndUpdate.mockImplementation(async (_id, update) => {
+      sessionUser.refreshTokenVersion += update.$inc.refreshTokenVersion;
+      return sessionUser;
+    });
 
     const res = await request(app)
       .post("/api/auth/login")
@@ -196,7 +202,21 @@ describe("Auth Routes", () => {
       save: vi.fn().mockResolvedValue(undefined)
     };
 
+    mocks.userFindOne.mockResolvedValue({
+      _id: "user_3",
+      email: "rita@example.com",
+      password: "hashed-password",
+      isVerified: true,
+      isSuspended: false,
+      lastActive: new Date(),
+      streak: 0,
+      save: vi.fn().mockResolvedValue(undefined)
+    });
     mocks.userFindById.mockResolvedValue(sessionUser);
+    mocks.userFindByIdAndUpdate.mockImplementation(async (_id, update) => {
+      sessionUser.refreshTokenVersion += update.$inc.refreshTokenVersion;
+      return sessionUser;
+    });
 
     const loginResponse = await request(app)
       .post("/api/auth/login")
@@ -205,11 +225,13 @@ describe("Auth Routes", () => {
         password: "secret123"
       });
 
+    expect(loginResponse.status).toBe(200);
     const refreshCookie = loginResponse.headers["set-cookie"]?.[0];
     expect(refreshCookie).toContain("cybershield_refresh_token=");
     const refreshToken = decodeURIComponent(refreshCookie.split(";")[0].split("=")[1]);
     expect(jwt.decode(refreshToken)).toMatchObject({
       id: "user_3",
+      version: 1,
       tokenType: "refresh",
       iss: "cybershield"
     });
@@ -233,6 +255,8 @@ describe("Auth Routes", () => {
       _id: "user_3",
       email: "rita@example.com"
     });
+    expect(sessionUser.refreshTokenVersion).toBe(2);
+    expect(mocks.userFindByIdAndUpdate).toHaveBeenCalledTimes(2);
   });
 
   it("clears the refresh cookie on logout", async () => {
@@ -255,7 +279,21 @@ describe("Auth Routes", () => {
       save: vi.fn().mockResolvedValue(undefined)
     };
 
+    mocks.userFindOne.mockResolvedValue({
+      _id: "user_4",
+      email: "lee@example.com",
+      password: "hashed-password",
+      isVerified: true,
+      isSuspended: false,
+      lastActive: new Date(),
+      streak: 0,
+      save: vi.fn().mockResolvedValue(undefined)
+    });
     mocks.userFindById.mockResolvedValue(sessionUser);
+    mocks.userFindByIdAndUpdate.mockImplementation(async (_id, update) => {
+      sessionUser.refreshTokenVersion += update.$inc.refreshTokenVersion;
+      return sessionUser;
+    });
 
     const loginResponse = await request(app)
       .post("/api/auth/login")
@@ -273,5 +311,6 @@ describe("Auth Routes", () => {
     expect(logoutResponse.status).toBe(200);
     expect(logoutResponse.body.data.loggedOut).toBe(true);
     expect(logoutResponse.headers["set-cookie"]?.[0]).toContain("Expires=");
+    expect(mocks.userFindByIdAndUpdate).toHaveBeenCalledTimes(2);
   });
 });
