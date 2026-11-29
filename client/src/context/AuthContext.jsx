@@ -1,6 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import API from "../services/api";
-import {\n  clearCachedProfile,\n  readCachedProfile,\n  subscribeToProfile,\n  writeCachedProfile\n} from "../services/profileStore";
+import {
+  clearCachedProfile,
+  readCachedProfile,
+  subscribeToProfile,
+  writeCachedProfile
+} from "../services/profileStore";
 import {
   clearAccessToken,
   setAccessToken,
@@ -21,25 +26,17 @@ export function AuthProvider({ children }) {
         ? updates(currentUser)
         : { ...currentUser, ...updates };
 
-      writeCachedProfile(nextUser);
-      return nextUser;
+      return writeCachedProfile(nextUser);
     });
   }, []);
 
-  useEffect(() => {
-    const handleProfileUpdate = (event) => {
-      if (event.detail && typeof event.detail === "object") {
-        updateUser(event.detail);
-      }
-    };
-
-    window.addEventListener(PROFILE_UPDATE_EVENT_NAME, handleProfileUpdate);
-    return () => window.removeEventListener(PROFILE_UPDATE_EVENT_NAME, handleProfileUpdate);
-  }, [updateUser]);
+  useEffect(() => subscribeToProfile((profile) => {
+    setUser(profile);
+  }), []);
 
   const clearSession = useCallback(() => {
     clearAccessToken();
-    localStorage.removeItem(USER_STORAGE_KEY);
+    clearCachedProfile();
     setUser(null);
   }, []);
 
@@ -53,8 +50,7 @@ export function AuthProvider({ children }) {
     }
 
     if (nextUser) {
-      persistSafeUser(nextUser);
-      setUser(nextUser);
+      setUser(writeCachedProfile(nextUser));
     } else {
       clearSession();
     }
@@ -77,10 +73,7 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let mounted = true;
-
-    const unsubscribe = subscribeToSessionInvalidation(() => {
-      clearSession();
-    });
+    const unsubscribe = subscribeToSessionInvalidation(() => clearSession());
 
     refreshSession().finally(() => {
       if (mounted) setIsInitializing(false);
