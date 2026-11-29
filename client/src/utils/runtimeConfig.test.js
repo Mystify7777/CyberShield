@@ -42,3 +42,11 @@ test("accepts a configured /api base without adding another /api", () => {
     "https://api.example.com/api"
   );
 });
+
+
+test("provides a test-safe fallback when Vite env is unavailable", () => {
+  assert.equal(
+    resolveApiBaseUrl(undefined, { isProduction: false, isDevelopment: true }),
+    "http://localhost:5000/api"
+  );
+});
