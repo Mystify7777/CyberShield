@@ -32,7 +32,7 @@ export default function Login() {
     setLoading(true);
 
     try {
-      await login(sanitizeObject(form));
+      const authenticatedUser = await login(sanitizeObject(form));
       toast.success("Login successful");
 
       const currentUser = JSON.parse(localStorage.getItem("user") || "null");
