@@ -1,17 +1,39 @@
 import axios from "axios";
 import { saveErrorContext } from "../utils/errorReporter";
 import { getApiBaseUrl } from "../utils/runtimeConfig";
+import { clearAccessToken, getAccessToken, setAccessToken } from "./authToken";
 
 const API = axios.create({
-  baseURL: getApiBaseUrl()
+  baseURL: getApiBaseUrl(),
+  withCredentials: true
 });
 
-// Attach token automatically
-API.interceptors.request.use((req) => {
-  const user = JSON.parse(localStorage.getItem("user"));
-  if (user?.token) {
-    req.headers.Authorization = `Bearer ${user.token}`;
+let refreshPromise = null;
+
+const refreshAccessToken = async () => {
+  if (!refreshPromise) {
+    refreshPromise = API.post("/auth/refresh", null, {
+      _skipAuthRefresh: true
+    })
+      .then((response) => {
+        setAccessToken(response.data.accessToken);
+        return response.data.accessToken;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
   }
+
+  return refreshPromise;
+};
+
+API.interceptors.request.use((req) => {
+  const token = getAccessToken();
+
+  if (token) {
+    req.headers.Authorization = `Bearer ${token}`;
+  }
+
   return req;
 });
 
@@ -25,11 +47,27 @@ API.interceptors.response.use(
 
     return response;
   },
-  (error) => {
+  async (error) => {
     const status = error?.response?.status;
     const requestUrl = error?.config?.url || "";
     const isReportingCall = requestUrl.includes("/system/client-errors");
     const isServerError = Number.isInteger(status) && status >= 500 && status <= 599;
+    const isAuthRequest = requestUrl.includes("/auth/login")
+      || requestUrl.includes("/auth/refresh")
+      || requestUrl.includes("/auth/logout");
+    const alreadyRetried = Boolean(error?.config?._authRetry);
+
+    if (status === 401 && !isAuthRequest && !alreadyRetried) {
+      try {
+        const token = await refreshAccessToken();
+        error.config._authRetry = true;
+        error.config.headers = error.config.headers || {};
+        error.config.headers.Authorization = `Bearer ${token}`;
+        return API.request(error.config);
+      } catch {
+        clearAccessToken();
+      }
+    }
 
     saveErrorContext({
       source: "API",

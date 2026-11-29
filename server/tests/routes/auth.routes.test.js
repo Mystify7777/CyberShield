@@ -111,6 +111,28 @@ describe("Auth Routes", () => {
       isVerified: false
     });
     expect(mocks.sendEmail).toHaveBeenCalledTimes(1);
+    expect(mocks.userCreate).toHaveBeenCalledTimes(1);
+    expect(mocks.userCreate.mock.calls[0][0].verificationOTP).toMatch(/^[a-f0-9]{64}$/);
+  });
+
+  it("uses a dedicated OTP secret and does not fall back to JWT_SECRET", async () => {
+    const originalSecret = process.env.OTP_HASH_SECRET;
+    delete process.env.OTP_HASH_SECRET;
+
+    mocks.userFindOne.mockResolvedValue(null);
+
+    const res = await request(app)
+      .post("/api/auth/register")
+      .send({
+        name: "Alex",
+        email: "alex@example.com",
+        password: "secret123"
+      });
+
+    expect(res.status).toBe(500);
+    expect(res.body.message).toBe("Authentication service unavailable");
+
+    process.env.OTP_HASH_SECRET = originalSecret;
   });
 
   it("logs in a verified user and returns a token", async () => {

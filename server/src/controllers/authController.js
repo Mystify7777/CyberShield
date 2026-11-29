@@ -20,8 +20,36 @@ import { addCoins } from "../utils/economy.js";
 import { logError, logInfo, logWarn, maskEmail } from "../utils/logger.js";
 
 const normalizeEmail = (email) => String(email || "").trim().toLowerCase();
-const OTP_HASH_SECRET = process.env.OTP_HASH_SECRET || process.env.JWT_SECRET || "otp-fallback-secret";
-const hashOtp = (otp) => crypto.createHmac("sha256", OTP_HASH_SECRET).update(String(otp)).digest("hex");
+
+const getOtpHashSecret = () => {
+  const secret = String(process.env.OTP_HASH_SECRET || "").trim();
+
+  if (!secret) {
+    const error = new Error("OTP_HASH_SECRET is required");
+    error.type = "OTP_HASH_SECRET_MISSING";
+    error.status = 500;
+    throw error;
+  }
+
+  return secret;
+};
+
+const hashOtp = (otp) => crypto
+  .createHmac("sha256", getOtpHashSecret())
+  .update(String(otp))
+  .digest("hex");
+
+const verifyOtpHash = (storedHash, otp) => {
+  if (typeof storedHash !== "string" || !/^[a-f0-9]{64}$/i.test(storedHash)) {
+    return false;
+  }
+
+  const submittedHash = Buffer.from(hashOtp(otp), "utf8");
+  const storedBuffer = Buffer.from(storedHash, "utf8");
+
+  return submittedHash.length === storedBuffer.length
+    && crypto.timingSafeEqual(submittedHash, storedBuffer);
+};
 
 const buildClientUser = (user) => ({
   _id: user._id,
@@ -62,11 +90,6 @@ const issueSession = async (res, user, message = "Login successful") => {
         return fallbackUser;
       })();
 
-  // ─────────────────────────────────────────────
-  // ARCHITECTURAL FIX
-  // Domain helper throws typed error instead of
-  // directly manipulating the HTTP response.
-  // ─────────────────────────────────────────────
   if (!sessionUser) {
     const error = new Error("User not found");
     error.type = "USER_NOT_FOUND";
@@ -77,8 +100,6 @@ const issueSession = async (res, user, message = "Login successful") => {
   const accessToken = generateToken(sessionUser._id);
   const refreshToken = generateRefreshToken(sessionUser._id, sessionUser.refreshTokenVersion);
 
-  // Note: To make this 100% pure later, we should move the cookie setting
-  // and sendSuccess out of here and back into the controller block.
   setRefreshTokenCookie(res, refreshToken);
 
   return sendSuccess(res, {
@@ -95,14 +116,8 @@ const rotateRefreshToken = async (user) => {
   const updatedUser = typeof User.findByIdAndUpdate === "function"
     ? await User.findByIdAndUpdate(
         user._id,
-        {
-          $inc: {
-            refreshTokenVersion: 1,
-          },
-        },
-        {
-          returnDocument: "after",
-        }
+        { $inc: { refreshTokenVersion: 1 } },
+        { returnDocument: "after" }
       )
     : await (async () => {
         const fallbackUser = await User.findById(user._id);
@@ -123,7 +138,6 @@ const rotateRefreshToken = async (user) => {
     const error = new Error("User not found");
     error.type = "USER_NOT_FOUND";
     error.status = 404;
-
     throw error;
   }
 
@@ -143,6 +157,23 @@ const verifyJwtToken = (token, secret) =>
       return resolve({ decoded });
     });
   });
+
+const handleAuthError = (operation, error, res) => {
+  logError("AUTH", operation, {
+    errorName: error?.name || "Error",
+    errorType: error?.type || "UNKNOWN"
+  });
+
+  return sendError(
+    res,
+    Number.isInteger(error?.status) && error.status >= 400 && error.status < 500
+      ? error.status
+      : 500,
+    error?.status && error.status < 500 ? error.message : "Authentication service unavailable",
+    undefined,
+    error?.status && error.status < 500 ? error.type : "AUTH_SERVICE_ERROR"
+  );
+};
 
 // Register
 export const registerUser = async (req, res) => {
@@ -165,7 +196,7 @@ export const registerUser = async (req, res) => {
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = crypto.randomInt(100000, 1000000).toString();
     const hashedOtp = hashOtp(otp);
     const otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
 
@@ -197,8 +228,7 @@ export const registerUser = async (req, res) => {
       isVerified: user.isVerified
     }, 201);
   } catch (error) {
-    logError("AUTH", "registerUser error", error?.message || error);
-    return sendError(res, 500, error.message);
+    return handleAuthError("registerUser error", error, res);
   }
 };
 
@@ -222,7 +252,7 @@ export const resendOTP = async (req, res) => {
       return sendError(res, 400, "Account already verified");
     }
 
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = crypto.randomInt(100000, 1000000).toString();
     user.verificationOTP = hashOtp(otp);
     user.otpExpires = new Date(Date.now() + 10 * 60 * 1000);
     user.failedOtpAttempts = 0;
@@ -237,8 +267,7 @@ export const resendOTP = async (req, res) => {
 
     return sendSuccess(res, { resent: true }, 200, "OTP resent");
   } catch (error) {
-    logError("AUTH", "resendOTP error", error?.message || error);
-    return sendError(res, 500, error.message);
+    return handleAuthError("resendOTP error", error, res);
   }
 };
 
@@ -269,9 +298,7 @@ export const verifyOTP = async (req, res) => {
       );
     }
 
-    const isOtpValid = Boolean(user.verificationOTP) && (
-      user.verificationOTP === submittedOtpHash || user.verificationOTP === otp
-    );
+    const isOtpValid = verifyOtpHash(user.verificationOTP, otp);
     const isOtpExpired = !user.otpExpires || user.otpExpires < Date.now();
 
     if (!isOtpValid || isOtpExpired) {
@@ -311,8 +338,7 @@ export const verifyOTP = async (req, res) => {
 
     return sendSuccess(res, { verified: true, attemptsRemaining: maxAttempts }, 200, "Account verified");
   } catch (error) {
-    logError("AUTH", "verifyOTP error", error?.message || error);
-    return sendError(res, 500, error.message);
+    return handleAuthError("verifyOTP error", error, res);
   }
 };
 
@@ -365,14 +391,12 @@ export const loginUser = async (req, res) => {
         await user.save();
       }
 
-      // Issues accessToken + refreshToken cookie and sends the response.
       return await issueSession(res, user, "Login successful");
     } else {
       return sendError(res, 401, "Invalid credentials");
     }
   } catch (error) {
-    logError("AUTH", "loginUser error", error?.message || error);
-    return sendError(res, 500, error.message);
+    return handleAuthError("loginUser error", error, res);
   }
 };
 
@@ -439,11 +463,7 @@ export const logoutUser = asyncHandler(async (req, res) => {
       if (typeof User.findByIdAndUpdate === "function") {
         await User.findByIdAndUpdate(
           user._id,
-          {
-            $inc: {
-              refreshTokenVersion: 1,
-            },
-          }
+          { $inc: { refreshTokenVersion: 1 } }
         );
       } else if (typeof user.save === "function") {
         user.refreshTokenVersion = Number(user.refreshTokenVersion || 0) + 1;
@@ -468,7 +488,6 @@ export const forgotPassword = async (req, res) => {
     const normalizedEmail = normalizeEmail(email);
     const user = await User.findOne({ email: normalizedEmail });
 
-    // Avoid account enumeration by returning success either way
     if (!user) {
       return sendSuccess(
         res,
@@ -503,8 +522,7 @@ export const forgotPassword = async (req, res) => {
       "If the account exists, a reset token has been sent"
     );
   } catch (error) {
-    logError("AUTH", "forgotPassword error", error?.message || error);
-    return sendError(res, 500, error.message);
+    return handleAuthError("forgotPassword error", error, res);
   }
 };
 
@@ -521,7 +539,6 @@ export const resetPassword = async (req, res) => {
       return sendError(res, 400, "Validation failed", errors.array());
     }
 
-    // Defensive guard: auth flows should never accept moderation or role fields.
     ["isSuspended", "role", "isVerified", "coins", "xp"].forEach((blockedField) => {
       if (Object.prototype.hasOwnProperty.call(req.body, blockedField)) {
         delete req.body[blockedField];
@@ -565,8 +582,7 @@ export const resetPassword = async (req, res) => {
 
     return sendSuccess(res, { reset: true }, 200, "Password reset successful");
   } catch (error) {
-    logError("AUTH", "resetPassword error", error?.message || error);
-    return sendError(res, 500, error.message);
+    return handleAuthError("resetPassword error", error, res);
   }
 };
 

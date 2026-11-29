@@ -2,16 +2,16 @@ import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import toast from "react-hot-toast";
 import API from "../../services/api";
+import { useAuth } from "../../context/AuthContext";
 import { sanitizeObject } from "../../utils/sanitizer";
 
-const isValidEmail = (email) => {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-};
+const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
 export default function Login() {
   const [form, setForm] = useState({ email: "", password: "" });
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const { login } = useAuth();
 
   const handleChange = (e) => {
     setForm({ ...form, [e.target.name]: e.target.value });
@@ -33,20 +33,11 @@ export default function Login() {
     setLoading(true);
 
     try {
-      const sanitized = sanitizeObject(form);
-      const { data } = await API.post("/auth/login", sanitized);
-
-      // API now returns { user, accessToken } instead of a flat user object.
-      // Flatten it back to { ...user, token } so every other consumer of the
-      // "user" localStorage key (api.js, PrivateRoute, Navbar, etc.) keeps
-      // working without needing to know about the new shape.
-      const flatUser = { ...data.user, token: data.accessToken };
-
-      localStorage.setItem("user", JSON.stringify(flatUser));
+      await login(sanitizeObject(form));
       toast.success("Login successful");
 
-      // Redirect based on role
-      if (["ADMIN", "SUPER_ADMIN"].includes(flatUser.role)) {
+      const currentUser = JSON.parse(localStorage.getItem("user") || "null");
+      if (["ADMIN", "SUPER_ADMIN"].includes(currentUser?.role)) {
         navigate("/admin");
       } else {
         navigate("/dashboard");
@@ -60,10 +51,7 @@ export default function Login() {
 
   return (
     <div className="h-screen flex items-center justify-center">
-      <form
-        onSubmit={handleSubmit}
-        className="card w-80"
-      >
+      <form onSubmit={handleSubmit} className="card w-80">
         <h2 className="text-xl mb-4 font-semibold">Login</h2>
 
         <input
