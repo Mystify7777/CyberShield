@@ -5,6 +5,10 @@ const INTERNAL_SERVER_ERROR_MESSAGE = "Internal server error";
 const INVALID_JSON_MESSAGE = "Invalid JSON payload";
 
 const getErrorStatusCode = (err) => {
+  if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
+    return 413;
+  }
+
   const rawStatus = err?.status ?? err?.statusCode;
   const statusCode = Number(rawStatus);
 

@@ -1,3 +1,4 @@
+import multer from "multer";
 import { describe, expect, it, vi } from "vitest";
 
 const { logErrorMock } = vi.hoisted(() => ({
@@ -58,6 +59,24 @@ describe("errorHandler", () => {
       message: "Invalid JSON payload",
       code: "INVALID_JSON"
     });
+  });
+
+  it("maps a real Multer file-size error to HTTP 413", () => {
+    const res = createResponse();
+    const err = new multer.MulterError("LIMIT_FILE_SIZE");
+
+    errorHandler(err, {
+      method: "POST",
+      originalUrl: "/api/upload"
+    }, res, vi.fn());
+
+    expect(res.status).toHaveBeenCalledWith(413);
+    expect(res.json).toHaveBeenCalledWith({
+      success: false,
+      message: expect.stringMatching(/^File too large\. Maximum allowed size is \d+MB\.$/),
+      code: "FILE_TOO_LARGE"
+    });
+    expect(logErrorMock).not.toHaveBeenCalled();
   });
 
   it("preserves known safe upload errors", () => {
