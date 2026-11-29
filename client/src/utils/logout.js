@@ -1,14 +1,14 @@
-import { clearAccessToken } from "../services/authToken";
-
-export const performLogout = async (navigate, redirectPath = "/login") => {
-  try {
-    const { default: API } = await import("../services/api");
-    await API.post("/auth/logout", null, { _skipAuthRefresh: true });
-  } catch {
-    // Local session state is still cleared if the server is unavailable.
-  } finally {
-    clearAccessToken();
-    localStorage.removeItem("user");
-    navigate(redirectPath);
+/**
+ * Kept as a compatibility shim for older imports.
+ * Authenticated components should call useAuth().logout() directly so context
+ * state, the in-memory token, cached profile, and refresh cookie are cleared
+ * by one owner.
+ */
+export const performLogout = (navigate, redirectPath = "/login", logout) => {
+  if (typeof logout === "function") {
+    return logout(redirectPath);
   }
+
+  // There must be no local-only logout path.
+  navigate("/login", { replace: true });
 };
