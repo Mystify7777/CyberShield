@@ -1,7 +1,11 @@
 import axios from "axios";
 import { saveErrorContext } from "../utils/errorReporter";
 import { getApiBaseUrl } from "../utils/runtimeConfig";
-import { clearAccessToken, getAccessToken, setAccessToken } from "./authToken";
+import {
+  getAccessToken,
+  invalidateSession,
+  setAccessToken
+} from "./authToken";
 
 const API = axios.create({
   baseURL: getApiBaseUrl(),
@@ -32,6 +36,8 @@ API.interceptors.request.use((req) => {
 
   if (token) {
     req.headers.Authorization = `Bearer ${token}`;
+  } else if (req.headers?.Authorization) {
+    delete req.headers.Authorization;
   }
 
   return req;
@@ -65,7 +71,7 @@ API.interceptors.response.use(
         error.config.headers.Authorization = `Bearer ${token}`;
         return API.request(error.config);
       } catch {
-        clearAccessToken();
+        invalidateSession("refresh-failed");
       }
     }
 
