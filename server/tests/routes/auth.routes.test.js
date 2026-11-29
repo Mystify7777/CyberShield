@@ -237,6 +237,10 @@ describe("Auth Routes", () => {
       iss: "cybershield"
     });
 
+    expect(refreshToken).toBeTruthy();
+    expect(sessionUser.refreshTokenVersion).toBe(1);
+    expect(loginUser.refreshTokenVersion).toBe(1);
+
     const refreshResponse = await request(app)
       .post("/api/auth/refresh")
       .set("Cookie", refreshCookie);
