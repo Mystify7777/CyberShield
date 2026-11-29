@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { refreshSession } from "./refreshCoordinator.js";
+import { refreshClient, refreshSession } from "./refreshCoordinator.js";
 
 const deferred = () => {
   let resolve;
@@ -11,21 +11,15 @@ const deferred = () => {
 };
 
 test("startup restoration and 401 recovery share one refresh-cookie rotation", async () => {
-  const originalFetch = globalThis.fetch;
+  const originalPost = refreshClient.post;
   const gate = deferred();
   let refreshCalls = 0;
 
-  globalThis.fetch = async (url, options) => {
+  refreshClient.post = async (url, body) => {
     assert.equal(url, "/auth/refresh");
-    assert.equal(options.method, "POST");
+    assert.equal(body, null);
     refreshCalls += 1;
-
-    const response = await gate.promise;
-    return {
-      ok: true,
-      status: 200,
-      json: async () => response
-    };
+    return gate.promise;
   };
 
   try {
@@ -52,28 +46,24 @@ test("startup restoration and 401 recovery share one refresh-cookie rotation", a
     assert.equal(startupSession.accessToken, "rotated-access-token");
     assert.equal(refreshCalls, 1);
   } finally {
-    globalThis.fetch = originalFetch;
+    refreshClient.post = originalPost;
   }
 });
 
 test("refresh coordinator clears a rejected in-flight operation for a later retry", async () => {
-  const originalFetch = globalThis.fetch;
+  const originalPost = refreshClient.post;
   let refreshCalls = 0;
 
-  globalThis.fetch = async () => {
+  refreshClient.post = async () => {
     refreshCalls += 1;
-    return {
-      ok: false,
-      status: 401,
-      json: async () => ({ message: "refresh unavailable" })
-    };
+    throw new Error("refresh unavailable");
   };
 
   try {
-    await assert.rejects(refreshSession(), /401|refresh unavailable/i);
-    await assert.rejects(refreshSession(), /401|refresh unavailable/i);
+    await assert.rejects(refreshSession(), /refresh unavailable/);
+    await assert.rejects(refreshSession(), /refresh unavailable/);
     assert.equal(refreshCalls, 2);
   } finally {
-    globalThis.fetch = originalFetch;
+    refreshClient.post = originalPost;
   }
 });
