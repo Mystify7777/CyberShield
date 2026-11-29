@@ -9,7 +9,7 @@ const getAiServiceUrl = () => {
 		throw new Error("AI service is not configured");
 	}
 
-	return rawUrl.replace(/\\/+$/, "");
+	return rawUrl.replace(/\/+$/, "");
 };
 
 export const analyzeText = async (text) => {

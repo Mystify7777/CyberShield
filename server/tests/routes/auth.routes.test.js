@@ -1,4 +1,5 @@
 import express from "express";
+import cookieParser from "cookie-parser";
 import jwt from "jsonwebtoken";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   userFindOne: vi.fn(),
   userFindById: vi.fn(),
+  userFindByIdAndUpdate: vi.fn(),
   userCreate: vi.fn(),
   bcryptHash: vi.fn(),
   bcryptCompare: vi.fn(),
@@ -18,6 +20,7 @@ vi.mock("../../src/models/User.js", () => ({
   default: {
     findOne: mocks.userFindOne,
     findById: mocks.userFindById,
+    findByIdAndUpdate: mocks.userFindByIdAndUpdate,
     create: mocks.userCreate
   }
 }));
@@ -46,6 +49,7 @@ import authRoutes from "../../src/routes/authRoutes.js";
 const createApp = () => {
   const app = express();
   app.use(express.json());
+  app.use(cookieParser());
   app.use("/api/auth", authRoutes);
   return app;
 };
@@ -143,6 +147,10 @@ describe("Auth Routes", () => {
     });
 
     mocks.userFindById.mockResolvedValue(sessionUser);
+    mocks.userFindByIdAndUpdate.mockImplementation(async (_id, update) => {
+      sessionUser.refreshTokenVersion += update.$inc.refreshTokenVersion;
+      return sessionUser;
+    });
 
     const res = await request(app)
       .post("/api/auth/login")
@@ -173,7 +181,7 @@ describe("Auth Routes", () => {
     expect(mocks.bcryptCompare).toHaveBeenCalledWith("secret123", "hashed-password");
     expect(mocks.addXP).toHaveBeenCalledTimes(1);
     expect(mocks.addCoins).toHaveBeenCalledTimes(1);
-    expect(save).toHaveBeenCalledTimes(2);
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it("rotates the refresh cookie and returns a new access token", async () => {
@@ -196,7 +204,17 @@ describe("Auth Routes", () => {
       save: vi.fn().mockResolvedValue(undefined)
     };
 
+    const loginUser = {
+      ...sessionUser,
+      password: "hashed-password",
+      lastActive: new Date()
+    };
+    mocks.userFindOne.mockResolvedValue(loginUser);
     mocks.userFindById.mockResolvedValue(sessionUser);
+    mocks.userFindByIdAndUpdate.mockImplementation(async (_id, update) => {
+      sessionUser.refreshTokenVersion += update.$inc.refreshTokenVersion;
+      return sessionUser;
+    });
 
     const loginResponse = await request(app)
       .post("/api/auth/login")
@@ -205,14 +223,19 @@ describe("Auth Routes", () => {
         password: "secret123"
       });
 
+    expect(loginResponse.status).toBe(200);
     const refreshCookie = loginResponse.headers["set-cookie"]?.[0];
     expect(refreshCookie).toContain("cybershield_refresh_token=");
     const refreshToken = decodeURIComponent(refreshCookie.split(";")[0].split("=")[1]);
     expect(jwt.decode(refreshToken)).toMatchObject({
       id: "user_3",
+      version: 1,
       tokenType: "refresh",
       iss: "cybershield"
     });
+
+    expect(refreshToken).toBeTruthy();
+    expect(sessionUser.refreshTokenVersion).toBe(1);
 
     const refreshResponse = await request(app)
       .post("/api/auth/refresh")
@@ -233,6 +256,8 @@ describe("Auth Routes", () => {
       _id: "user_3",
       email: "rita@example.com"
     });
+    expect(sessionUser.refreshTokenVersion).toBe(2);
+    expect(mocks.userFindByIdAndUpdate).toHaveBeenCalledTimes(2);
   });
 
   it("clears the refresh cookie on logout", async () => {
@@ -255,7 +280,16 @@ describe("Auth Routes", () => {
       save: vi.fn().mockResolvedValue(undefined)
     };
 
+    mocks.userFindOne.mockResolvedValue({
+      ...sessionUser,
+      password: "hashed-password",
+      lastActive: new Date()
+    });
     mocks.userFindById.mockResolvedValue(sessionUser);
+    mocks.userFindByIdAndUpdate.mockImplementation(async (_id, update) => {
+      sessionUser.refreshTokenVersion += update.$inc.refreshTokenVersion;
+      return sessionUser;
+    });
 
     const loginResponse = await request(app)
       .post("/api/auth/login")
@@ -265,6 +299,7 @@ describe("Auth Routes", () => {
       });
 
     const refreshCookie = loginResponse.headers["set-cookie"]?.[0];
+    expect(sessionUser.refreshTokenVersion).toBe(1);
 
     const logoutResponse = await request(app)
       .post("/api/auth/logout")
@@ -273,5 +308,6 @@ describe("Auth Routes", () => {
     expect(logoutResponse.status).toBe(200);
     expect(logoutResponse.body.data.loggedOut).toBe(true);
     expect(logoutResponse.headers["set-cookie"]?.[0]).toContain("Expires=");
+    expect(mocks.userFindByIdAndUpdate).toHaveBeenCalledTimes(2);
   });
 });
