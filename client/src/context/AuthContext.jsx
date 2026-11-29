@@ -3,6 +3,7 @@ import API from "../services/api";
 import { refreshSession as coordinateRefresh } from "../services/refreshCoordinator";
 import {
   clearCachedProfile,
+  persistCachedProfile,
   readCachedProfile,
   subscribeToProfile,
   writeCachedProfile
@@ -20,16 +21,15 @@ export function AuthProvider({ children }) {
   const [isInitializing, setIsInitializing] = useState(true);
 
   const updateUser = useCallback((updates) => {
-    setUser((currentUser) => {
-      if (!currentUser) return currentUser;
+    if (!user) return;
 
-      const nextUser = typeof updates === "function"
-        ? updates(currentUser)
-        : { ...currentUser, ...updates };
+    const nextUser = typeof updates === "function"
+      ? updates(user)
+      : { ...user, ...updates };
 
-      return writeCachedProfile(nextUser);
-    });
-  }, []);
+    const safeUser = persistCachedProfile(nextUser);
+    setUser(safeUser);
+  }, [user]);
 
   useEffect(() => subscribeToProfile((profile) => {
     setUser(profile);
