@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import request from "supertest";
 
+process.env.ENCRYPTION_KEY = "test-encryption-key-for-middleware-tests-32";
+process.env.JWT_SECRET ||= "test-jwt-secret-for-middleware-tests";
+process.env.JWT_REFRESH_SECRET ||= "test-refresh-secret-for-middleware-tests";
+
 const { xssCalls, sanitizeCalls } = vi.hoisted(() => ({
   xssCalls: [],
   sanitizeCalls: []
