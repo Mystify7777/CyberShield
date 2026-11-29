@@ -12,7 +12,7 @@ const PREFS_KEY = "userPreferences";
 
 export default function Settings() {
   const navigate = useNavigate();
-  const { logout } = useAuth();
+  const { logout, updateUser } = useAuth();
   const [loading, setLoading] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
@@ -75,8 +75,7 @@ export default function Settings() {
         bio: profileForm.bio
       });
 
-      const { updateCachedUserProfile } = await import("../../utils/profileCache");
-      updateCachedUserProfile({
+      updateUser({
         alias: profileForm.alias.trim(),
         bio: profileForm.bio
       });
