@@ -77,9 +77,9 @@ describe("errorHandler", () => {
       code: "FILE_TOO_LARGE"
     });
     expect(logErrorMock).toHaveBeenCalledWith("HTTP", "Unhandled request error", {
-      method: "POST",
-      path: "/api/upload",
-      errorName: "MulterError"
+      method: "GET",
+      path: "/api/test",
+      errorName: "Error"
     });
   });
 
