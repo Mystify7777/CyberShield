@@ -1,6 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import API from "../services/api";
-import { refreshSession as coordinateRefresh } from "../services/refreshCoordinator";
+import {
+  refreshSession as coordinateRefresh,
+  subscribeToRemoteSession
+} from "../services/refreshCoordinator";
 import {
   clearCachedProfile,
   persistCachedProfile,
@@ -72,7 +75,12 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let mounted = true;
-    const unsubscribe = subscribeToSessionInvalidation(() => clearSession());
+    const unsubscribeInvalidation = subscribeToSessionInvalidation(() => clearSession());
+    const unsubscribeRemoteSession = subscribeToRemoteSession((session) => {
+      if (mounted) {
+        applySession(session);
+      }
+    });
 
     refreshSession().finally(() => {
       if (mounted) setIsInitializing(false);
@@ -80,9 +88,10 @@ export function AuthProvider({ children }) {
 
     return () => {
       mounted = false;
-      unsubscribe();
+      unsubscribeInvalidation();
+      unsubscribeRemoteSession();
     };
-  }, [clearSession, refreshSession]);
+  }, [applySession, clearSession, refreshSession]);
 
   const login = useCallback(async (credentials) => {
     const { data } = await API.post("/auth/login", credentials, {
