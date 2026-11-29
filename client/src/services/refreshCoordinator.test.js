@@ -1,0 +1,108 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { refreshClient, refreshSession } from "./refreshCoordinator.js";
+
+const deferred = () => {
+  let resolve;
+  const promise = new Promise((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+};
+
+test("startup restoration and 401 recovery share one refresh-cookie rotation", async () => {
+  const originalPost = refreshClient.post;
+  const gate = deferred();
+  let refreshCalls = 0;
+
+  refreshClient.post = async (url, body) => {
+    assert.equal(url, "/auth/refresh");
+    assert.equal(body, null);
+    refreshCalls += 1;
+    return gate.promise;
+  };
+
+  try {
+    const startupRestoration = refreshSession();
+    const unauthorizedRecovery = refreshSession();
+
+    assert.strictEqual(unauthorizedRecovery, startupRestoration);
+    assert.equal(refreshCalls, 1);
+
+    gate.resolve({
+      data: {
+        success: true,
+        data: {
+          accessToken: "rotated-access-token",
+          user: { _id: "user_1" }
+        }
+      }
+    });
+
+    const [startupSession, recoveredSession] = await Promise.all([
+      startupRestoration,
+      unauthorizedRecovery
+    ]);
+
+    assert.strictEqual(recoveredSession, startupSession);
+    assert.equal(startupSession.accessToken, "rotated-access-token");
+    assert.equal(refreshCalls, 1);
+  } finally {
+    refreshClient.post = originalPost;
+  }
+});
+
+test("refresh coordinator uses the browser-wide Web Lock when available", async () => {
+  const originalPost = refreshClient.post;
+  const originalNavigator = globalThis.navigator;
+  let lockCalls = 0;
+
+  globalThis.navigator = {
+    locks: {
+      request: async (name, options, callback) => {
+        lockCalls += 1;
+        assert.equal(name, "cybershield-auth-refresh");
+        assert.deepEqual(options, { mode: "exclusive" });
+        return callback();
+      }
+    }
+  };
+
+  refreshClient.post = async () => ({
+    data: {
+      success: true,
+      data: {
+        accessToken: "locked-refresh-token",
+        user: { _id: "user_1" }
+      }
+    }
+  });
+
+  try {
+    const session = await refreshSession();
+    assert.equal(session.accessToken, "locked-refresh-token");
+    assert.equal(lockCalls, 1);
+  } finally {
+    refreshClient.post = originalPost;
+    if (originalNavigator === undefined) delete globalThis.navigator;
+    else globalThis.navigator = originalNavigator;
+  }
+});
+
+test("refresh coordinator clears a rejected in-flight operation for a later retry", async () => {
+  const originalPost = refreshClient.post;
+  let refreshCalls = 0;
+
+  refreshClient.post = async () => {
+    refreshCalls += 1;
+    throw new Error("refresh unavailable");
+  };
+
+  try {
+    await assert.rejects(refreshSession(), /refresh unavailable/);
+    await assert.rejects(refreshSession(), /refresh unavailable/);
+    assert.equal(refreshCalls, 2);
+  } finally {
+    refreshClient.post = originalPost;
+  }
+});

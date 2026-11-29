@@ -5,6 +5,7 @@ import Navbar from "../../components/layout/Navbar";
 import API from "../../services/api";
 import Button from "../../components/ui/Button";
 import PageState from "../../components/ui/PageState";
+import { useAuth } from "../../context/AuthContext";
 
 const toEmbedUrl = (url) => {
   if (!url) return "";
@@ -27,10 +28,11 @@ const toEmbedUrl = (url) => {
 
 export default function VideoHub() {
   const navigate = useNavigate();
+  const { isAuthenticated, isInitializing } = useAuth();
+  const canAct = isAuthenticated && !isInitializing;
   const [videos, setVideos] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const user = JSON.parse(localStorage.getItem("user") || "null");
 
   useEffect(() => {
     fetchVideos();
@@ -62,9 +64,9 @@ export default function VideoHub() {
           </div>
           <Button
             type="button"
-            onClick={() => navigate(user ? "/videos/submit" : "/login")}
+            onClick={() => navigate(canAct ? "/videos/submit" : "/login")}
           >
-            {user ? "Submit Video" : "Login to Submit"}
+            {isInitializing ? "Restoring session..." : canAct ? "Submit Video" : "Login to Submit"}
           </Button>
         </div>
 
@@ -87,8 +89,8 @@ export default function VideoHub() {
             variant="empty"
             title="No approved videos yet"
             description="Once moderators approve submissions, they will appear here."
-            actionLabel={user ? "Submit Video" : "Login to Submit"}
-            onAction={() => navigate(user ? "/videos/submit" : "/login")}
+            actionLabel={canAct ? "Submit Video" : "Login to Submit"}
+            onAction={() => navigate(canAct ? "/videos/submit" : "/login")}
           />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">

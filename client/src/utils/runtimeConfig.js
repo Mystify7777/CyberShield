@@ -19,8 +19,12 @@ export const resolveApiBaseUrl = (rawBase, { isProduction, isDevelopment }) => {
 };
 
 export const getApiBaseUrl = () => {
-  return resolveApiBaseUrl(import.meta.env.VITE_API_URL, {
-    isProduction: import.meta.env.PROD,
-    isDevelopment: import.meta.env.DEV
+  // Vite provides import.meta.env in the browser/build. Node's test runner does not.
+  // Treat the absence of the Vite env object as a development/test environment so
+  // modules that need the API base can still be loaded by node --test.
+  const viteEnv = import.meta.env ?? {};
+  return resolveApiBaseUrl(viteEnv.VITE_API_URL, {
+    isProduction: Boolean(viteEnv.PROD),
+    isDevelopment: viteEnv.DEV !== false && !viteEnv.PROD
   });
 };

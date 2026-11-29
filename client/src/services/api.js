@@ -1,17 +1,27 @@
 import axios from "axios";
 import { saveErrorContext } from "../utils/errorReporter";
 import { getApiBaseUrl } from "../utils/runtimeConfig";
+import {
+  getAccessToken,
+  invalidateSession,
+  setAccessToken
+} from "./authToken";
+import { refreshSession } from "./refreshCoordinator";
 
 const API = axios.create({
-  baseURL: getApiBaseUrl()
+  baseURL: getApiBaseUrl(),
+  withCredentials: true
 });
 
-// Attach token automatically
 API.interceptors.request.use((req) => {
-  const user = JSON.parse(localStorage.getItem("user"));
-  if (user?.token) {
-    req.headers.Authorization = `Bearer ${user.token}`;
+  const token = getAccessToken();
+
+  if (token) {
+    req.headers.Authorization = `Bearer ${token}`;
+  } else if (req.headers?.Authorization) {
+    delete req.headers.Authorization;
   }
+
   return req;
 });
 
@@ -25,11 +35,29 @@ API.interceptors.response.use(
 
     return response;
   },
-  (error) => {
+  async (error) => {
     const status = error?.response?.status;
     const requestUrl = error?.config?.url || "";
     const isReportingCall = requestUrl.includes("/system/client-errors");
     const isServerError = Number.isInteger(status) && status >= 500 && status <= 599;
+    const isAuthRequest = requestUrl.includes("/auth/login")
+      || requestUrl.includes("/auth/refresh")
+      || requestUrl.includes("/auth/logout");
+    const alreadyRetried = Boolean(error?.config?._authRetry);
+
+    if (status === 401 && !isAuthRequest && !alreadyRetried) {
+      try {
+        const session = await refreshSession();
+        const token = session.accessToken;
+        setAccessToken(token);
+        error.config._authRetry = true;
+        error.config.headers = error.config.headers || {};
+        error.config.headers.Authorization = `Bearer ${token}`;
+        return API.request(error.config);
+      } catch {
+        invalidateSession("refresh-failed");
+      }
+    }
 
     saveErrorContext({
       source: "API",

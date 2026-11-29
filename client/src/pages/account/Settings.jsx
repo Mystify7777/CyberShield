@@ -4,14 +4,15 @@ import { useNavigate } from "react-router-dom";
 import Navbar from "../../components/layout/Navbar";
 import ConfirmActionModal from "../../components/ui/ConfirmActionModal";
 import API from "../../services/api";
-import { performLogout } from "../../utils/logout";
 import Button from "../../components/ui/Button";
 import PageState from "../../components/ui/PageState";
+import { useAuth } from "../../context/AuthContext";
 
 const PREFS_KEY = "userPreferences";
 
 export default function Settings() {
   const navigate = useNavigate();
+  const { logout, updateUser } = useAuth();
   const [loading, setLoading] = useState(true);
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
@@ -74,11 +75,10 @@ export default function Settings() {
         bio: profileForm.bio
       });
 
-      const user = JSON.parse(localStorage.getItem("user") || "null");
-      if (user) {
-        user.alias = profileForm.alias.trim();
-        localStorage.setItem("user", JSON.stringify(user));
-      }
+      updateUser({
+        alias: profileForm.alias.trim(),
+        bio: profileForm.bio
+      });
 
       toast.success("Profile updated");
     } catch (error) {
@@ -122,7 +122,7 @@ export default function Settings() {
     try {
       await API.delete("/users/me");
       toast.success("Account deleted");
-      performLogout(navigate, "/");
+      await logout("/");
     } catch (error) {
       toast.error(error.response?.data?.message || "Failed to delete account");
     } finally {
