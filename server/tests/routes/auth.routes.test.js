@@ -1,4 +1,5 @@
 import express from "express";
+import cookieParser from "cookie-parser";
 import jwt from "jsonwebtoken";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -48,6 +49,7 @@ import authRoutes from "../../src/routes/authRoutes.js";
 const createApp = () => {
   const app = express();
   app.use(express.json());
+  app.use(cookieParser());
   app.use("/api/auth", authRoutes);
   return app;
 };
