@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import API from "../services/api";
+import { PROFILE_UPDATE_EVENT_NAME } from "../utils/profileCache";
 import {
   clearAccessToken,
   setAccessToken,
@@ -47,6 +48,17 @@ export function AuthProvider({ children }) {
       return nextUser;
     });
   }, []);
+
+  useEffect(() => {
+    const handleProfileUpdate = (event) => {
+      if (event.detail && typeof event.detail === "object") {
+        updateUser(event.detail);
+      }
+    };
+
+    window.addEventListener(PROFILE_UPDATE_EVENT_NAME, handleProfileUpdate);
+    return () => window.removeEventListener(PROFILE_UPDATE_EVENT_NAME, handleProfileUpdate);
+  }, [updateUser]);
 
   const clearSession = useCallback(() => {
     clearAccessToken();
