@@ -1,6 +1,10 @@
 export const validateAuthConfig = (env = process.env) => {
-  const missing = ["JWT_SECRET", "JWT_REFRESH_SECRET", "OTP_HASH_SECRET"]
-    .filter((key) => !String(env[key] || "").trim());
+  const isProduction = env.NODE_ENV === "production";
+  const requiredSecrets = isProduction
+    ? ["JWT_SECRET", "JWT_REFRESH_SECRET", "OTP_HASH_SECRET"]
+    : [];
+
+  const missing = requiredSecrets.filter((key) => !String(env[key] || "").trim());
 
   if (missing.length > 0) {
     const error = new Error(`Missing required authentication configuration: ${missing.join(", ")}`);
