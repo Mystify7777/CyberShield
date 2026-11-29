@@ -1,4 +1,4 @@
-const normalizeBase = (value) => String(value || "").trim().replace(/\\/+$/, "");
+const normalizeBase = (value) => String(value || "").trim().replace(/\/+$/, "");
 
 export const resolveApiBaseUrl = (rawBase, { isProduction, isDevelopment }) => {
   const normalized = normalizeBase(rawBase);
