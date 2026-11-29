@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import API from "../services/api";
+import { refreshSession as coordinateRefresh } from "../services/refreshCoordinator";
 import {
   clearCachedProfile,
   readCachedProfile,
@@ -60,9 +61,7 @@ export function AuthProvider({ children }) {
 
   const refreshSession = useCallback(async () => {
     try {
-      const { data } = await API.post("/auth/refresh", null, {
-        _skipAuthRefresh: true
-      });
+      const data = await coordinateRefresh();
       applySession(data);
       return data.user;
     } catch {
