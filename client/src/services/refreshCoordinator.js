@@ -1,8 +1,10 @@
 import axios from "axios";
+import { getApiBaseUrl } from "../utils/runtimeConfig";
 
 let refreshPromise = null;
 
 export const refreshClient = axios.create({
+  baseURL: getApiBaseUrl(),
   withCredentials: true
 });
 
@@ -13,7 +15,7 @@ export const refreshClient = axios.create({
 export const refreshSession = () => {
   if (!refreshPromise) {
     refreshPromise = refreshClient.post("/auth/refresh", null)
-      .then(({ data }) => data)
+      .then(({ data }) => data.data)
       .finally(() => {
         refreshPromise = null;
       });
