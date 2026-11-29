@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import API from "../services/api";
-import { PROFILE_UPDATE_EVENT_NAME } from "../utils/profileCache";
+import {\n  clearCachedProfile,\n  readCachedProfile,\n  subscribeToProfile,\n  writeCachedProfile\n} from "../services/profileStore";
 import {
   clearAccessToken,
   setAccessToken,
@@ -8,32 +8,9 @@ import {
 } from "../services/authToken";
 
 const AuthContext = createContext(null);
-const USER_STORAGE_KEY = "user";
-
-const readCachedUser = () => {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(USER_STORAGE_KEY) || "null");
-    if (!parsed || typeof parsed !== "object") return null;
-
-    const { token: _token, accessToken: _accessToken, ...safeUser } = parsed;
-    return safeUser;
-  } catch {
-    return null;
-  }
-};
-
-const persistSafeUser = (user) => {
-  if (!user || typeof user !== "object") {
-    localStorage.removeItem(USER_STORAGE_KEY);
-    return;
-  }
-
-  const { token: _token, accessToken: _accessToken, ...safeUser } = user;
-  localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(safeUser));
-};
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(readCachedUser);
+  const [user, setUser] = useState(readCachedProfile);
   const [isInitializing, setIsInitializing] = useState(true);
 
   const updateUser = useCallback((updates) => {
@@ -44,7 +21,7 @@ export function AuthProvider({ children }) {
         ? updates(currentUser)
         : { ...currentUser, ...updates };
 
-      persistSafeUser(nextUser);
+      writeCachedProfile(nextUser);
       return nextUser;
     });
   }, []);
