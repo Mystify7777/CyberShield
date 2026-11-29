@@ -1,29 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import axios from "axios";
 import { refreshSession } from "./refreshCoordinator.js";
 
 const deferred = () => {
   let resolve;
-  let reject;
-  const promise = new Promise((res, rej) => {
+  const promise = new Promise((res) => {
     resolve = res;
-    reject = rej;
   });
-  return { promise, resolve, reject };
+  return { promise, resolve };
 };
 
 test("startup restoration and 401 recovery share one refresh-cookie rotation", async () => {
-  const originalPost = axios.post;
+  const originalFetch = globalThis.fetch;
   const gate = deferred();
   let refreshCalls = 0;
 
-  axios.post = async (url, body, config) => {
+  globalThis.fetch = async (url, options) => {
     assert.equal(url, "/auth/refresh");
-    assert.equal(body, null);
-    assert.equal(config?._skipAuthRefresh, true);
+    assert.equal(options.method, "POST");
     refreshCalls += 1;
-    return gate.promise;
+
+    const response = await gate.promise;
+    return {
+      ok: true,
+      status: 200,
+      json: async () => response
+    };
   };
 
   try {
@@ -50,24 +52,28 @@ test("startup restoration and 401 recovery share one refresh-cookie rotation", a
     assert.equal(startupSession.accessToken, "rotated-access-token");
     assert.equal(refreshCalls, 1);
   } finally {
-    axios.post = originalPost;
+    globalThis.fetch = originalFetch;
   }
 });
 
 test("refresh coordinator clears a rejected in-flight operation for a later retry", async () => {
-  const originalPost = axios.post;
+  const originalFetch = globalThis.fetch;
   let refreshCalls = 0;
 
-  axios.post = async () => {
+  globalThis.fetch = async () => {
     refreshCalls += 1;
-    throw new Error("refresh unavailable");
+    return {
+      ok: false,
+      status: 401,
+      json: async () => ({ message: "refresh unavailable" })
+    };
   };
 
   try {
-    await assert.rejects(refreshSession(), /refresh unavailable/);
-    await assert.rejects(refreshSession(), /refresh unavailable/);
+    await assert.rejects(refreshSession(), /401|refresh unavailable/i);
+    await assert.rejects(refreshSession(), /401|refresh unavailable/i);
     assert.equal(refreshCalls, 2);
   } finally {
-    axios.post = originalPost;
+    globalThis.fetch = originalFetch;
   }
 });
