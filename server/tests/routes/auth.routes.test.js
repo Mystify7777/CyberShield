@@ -115,6 +115,30 @@ describe("Auth Routes", () => {
     expect(mocks.userCreate.mock.calls[0][0].verificationOTP).toMatch(/^[a-f0-9]{64}$/);
   });
 
+  it("rejects plaintext OTP values stored in the database", async () => {
+    const save = vi.fn().mockResolvedValue(undefined);
+    mocks.userFindOne.mockResolvedValue({
+      _id: "user_otp_plaintext",
+      email: "otp@example.com",
+      verificationOTP: "123456",
+      otpExpires: new Date(Date.now() + 60_000),
+      failedOtpAttempts: 0,
+      save
+    });
+
+    const res = await request(app)
+      .post("/api/auth/verify-otp")
+      .send({
+        email: "otp@example.com",
+        otp: "123456"
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe("Invalid or expired OTP");
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(mocks.userFindOne.mock.results.length).toBe(1);
+  });
+
   it("uses a dedicated OTP secret and does not fall back to JWT_SECRET", async () => {
     const originalSecret = process.env.OTP_HASH_SECRET;
     delete process.env.OTP_HASH_SECRET;
