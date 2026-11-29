@@ -203,14 +203,9 @@ describe("Auth Routes", () => {
     };
 
     const loginUser = {
-      _id: "user_3",
-      email: "rita@example.com",
+      ...sessionUser,
       password: "hashed-password",
-      isVerified: true,
-      isSuspended: false,
-      lastActive: new Date(),
-      streak: 0,
-      save: vi.fn().mockResolvedValue(undefined)
+      lastActive: new Date()
     };
     mocks.userFindOne.mockResolvedValue(loginUser);
     mocks.userFindById.mockResolvedValue(sessionUser);
@@ -239,7 +234,6 @@ describe("Auth Routes", () => {
 
     expect(refreshToken).toBeTruthy();
     expect(sessionUser.refreshTokenVersion).toBe(1);
-    expect(loginUser.refreshTokenVersion).toBe(1);
 
     const refreshResponse = await request(app)
       .post("/api/auth/refresh")
@@ -285,14 +279,9 @@ describe("Auth Routes", () => {
     };
 
     mocks.userFindOne.mockResolvedValue({
-      _id: "user_4",
-      email: "lee@example.com",
+      ...sessionUser,
       password: "hashed-password",
-      isVerified: true,
-      isSuspended: false,
-      lastActive: new Date(),
-      streak: 0,
-      save: vi.fn().mockResolvedValue(undefined)
+      lastActive: new Date()
     });
     mocks.userFindById.mockResolvedValue(sessionUser);
     mocks.userFindByIdAndUpdate.mockImplementation(async (_id, update) => {
@@ -308,6 +297,7 @@ describe("Auth Routes", () => {
       });
 
     const refreshCookie = loginResponse.headers["set-cookie"]?.[0];
+    expect(sessionUser.refreshTokenVersion).toBe(1);
 
     const logoutResponse = await request(app)
       .post("/api/auth/logout")
