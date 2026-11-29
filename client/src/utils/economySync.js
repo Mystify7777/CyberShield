@@ -1,20 +1,16 @@
 import API from "../services/api";
+import { updateCachedUserProfile } from "./profileCache";
 
 export const syncUserCoins = async () => {
   try {
     const { data } = await API.get("/users/profile");
-    const localUser = JSON.parse(localStorage.getItem("user") || "null");
-    if (!localUser) return;
-
-    localStorage.setItem(
-      "user",
-      JSON.stringify({
-        ...localUser,
-        coins: data.user?.coins ?? localUser.coins,
-        dailyCoins: data.user?.dailyCoins ?? localUser.dailyCoins ?? 0
-      })
-    );
-  } catch (error) {
+    if (data.user) {
+      updateCachedUserProfile({
+        coins: data.user.coins,
+        dailyCoins: data.user.dailyCoins
+      });
+    }
+  } catch {
     // Keep UI resilient if profile refresh fails.
   }
 };
