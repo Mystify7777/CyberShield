@@ -1,5 +1,7 @@
 let accessToken = null;
 
+const listeners = new Set();
+
 export const getAccessToken = () => accessToken;
 
 export const setAccessToken = (token) => {
@@ -12,3 +14,13 @@ export const clearAccessToken = () => {
 };
 
 export const hasAccessToken = () => Boolean(accessToken);
+
+export const subscribeToSessionInvalidation = (listener) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
+export const invalidateSession = (reason = "unauthorized") => {
+  clearAccessToken();
+  listeners.forEach((listener) => listener(reason));
+};
