@@ -283,8 +283,6 @@ export const verifyOTP = async (req, res) => {
     const normalizedEmail = normalizeEmail(email);
     const user = await User.findOne({ email: normalizedEmail });
     const maxAttempts = 5;
-    const submittedOtpHash = hashOtp(otp);
-
     if (!user) {
       return sendError(res, 404, "User not found");
     }
