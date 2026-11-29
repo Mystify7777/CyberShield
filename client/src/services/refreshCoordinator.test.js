@@ -32,8 +32,11 @@ test("startup restoration and 401 recovery share one refresh-cookie rotation", a
 
     gate.resolve({
       data: {
-        accessToken: "rotated-access-token",
-        user: { _id: "user_1" }
+        success: true,
+        data: {
+          accessToken: "rotated-access-token",
+          user: { _id: "user_1" }
+        }
       }
     });
 
