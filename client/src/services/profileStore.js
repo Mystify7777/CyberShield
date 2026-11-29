@@ -15,15 +15,20 @@ export const readCachedProfile = () => {
   }
 };
 
-export const writeCachedProfile = (user) => {
+export const persistCachedProfile = (user) => {
   const safeUser = withoutCredentials(user);
+
   if (!safeUser) {
     localStorage.removeItem(USER_STORAGE_KEY);
-    profileListeners.forEach((listener) => listener(null));
     return null;
   }
 
   localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(safeUser));
+  return safeUser;
+};
+
+export const writeCachedProfile = (user) => {
+  const safeUser = persistCachedProfile(user);
   profileListeners.forEach((listener) => listener(safeUser));
   return safeUser;
 };
