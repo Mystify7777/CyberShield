@@ -90,7 +90,7 @@ export default function VideoHub() {
             title="No approved videos yet"
             description="Once moderators approve submissions, they will appear here."
             actionLabel={canAct ? "Submit Video" : "Login to Submit"}
-            onAction={() => navigate(user ? "/videos/submit" : "/login")}
+            onAction={() => navigate(canAct ? "/videos/submit" : "/login")}
           />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
