@@ -141,22 +141,28 @@ describe("Auth Routes", () => {
 
   it("uses a dedicated OTP secret and does not fall back to JWT_SECRET", async () => {
     const originalSecret = process.env.OTP_HASH_SECRET;
-    delete process.env.OTP_HASH_SECRET;
+    try {
+      delete process.env.OTP_HASH_SECRET;
 
-    mocks.userFindOne.mockResolvedValue(null);
+      mocks.userFindOne.mockResolvedValue(null);
 
-    const res = await request(app)
-      .post("/api/auth/register")
-      .send({
-        name: "Alex",
-        email: "alex@example.com",
-        password: "secret123"
-      });
+      const res = await request(app)
+        .post("/api/auth/register")
+        .send({
+          name: "Alex",
+          email: "alex@example.com",
+          password: "secret123"
+        });
 
-    expect(res.status).toBe(500);
-    expect(res.body.message).toBe("Authentication service unavailable");
-
-    process.env.OTP_HASH_SECRET = originalSecret;
+      expect(res.status).toBe(500);
+      expect(res.body.message).toBe("Authentication service unavailable");
+    } finally {
+      if (originalSecret === undefined) {
+        delete process.env.OTP_HASH_SECRET;
+      } else {
+        process.env.OTP_HASH_SECRET = originalSecret;
+      }
+    }
   });
 
   it("logs in a verified user and returns a token", async () => {
