@@ -1,5 +1,5 @@
 import axios from "axios";
-import { getApiBaseUrl } from "../utils/runtimeConfig";
+import { getApiBaseUrl } from "../utils/runtimeConfig.js";
 
 let refreshPromise = null;
 
