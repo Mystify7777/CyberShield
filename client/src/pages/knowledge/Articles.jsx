@@ -5,6 +5,7 @@ import API from "../../services/api";
 import { sanitizeObject } from "../../utils/sanitizer";
 import Navbar from "../../components/layout/Navbar";
 import Button from "../../components/ui/Button";
+import { useAuth } from "../../context/AuthContext";
 import PageState from "../../components/ui/PageState";
 import {
   MessageSquare,
@@ -42,8 +43,7 @@ export default function Articles() {
   });
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
-  const user = JSON.parse(localStorage.getItem("user") || "null");
-  const isAuthenticated = Boolean(user?.token);
+  const { user, isAuthenticated } = useAuth();
   const currentUserId = user?._id;
 
   const iconMap = {
