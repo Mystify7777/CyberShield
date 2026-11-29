@@ -1,6 +1,10 @@
-import API from "./api";
+import axios from "axios";
 
 let refreshPromise = null;
+
+const refreshClient = axios.create({
+  withCredentials: true
+});
 
 /**
  * All refresh-cookie rotations must pass through this coordinator.
@@ -9,9 +13,7 @@ let refreshPromise = null;
  */
 export const refreshSession = () => {
   if (!refreshPromise) {
-    refreshPromise = API.post("/auth/refresh", null, {
-      _skipAuthRefresh: true
-    })
+    refreshPromise = refreshClient.post("/auth/refresh", null)
       .then(({ data }) => data)
       .finally(() => {
         refreshPromise = null;
