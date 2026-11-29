@@ -1,4 +1,4 @@
-const HTTP_URL_PATTERN = /^https?:\\/\\//i;
+const HTTP_URL_PATTERN = /^https?:\/\//i;
 const SCHEME_PATTERN = /^[a-z][a-z0-9+.-]*:/i;
 
 /**
