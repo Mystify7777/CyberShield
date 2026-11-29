@@ -16,9 +16,11 @@ import {
 } from "../../constants/reportTaxonomy";
 import { useReportFilters } from "../../hooks/useReportFilters";
 import { getAssetUrl } from "../../utils/assetUrl";
+import { useAuth } from "../../context/AuthContext";
 
 export default function ViewReports() {
   const navigate = useNavigate();
+  const { user, isAuthenticated } = useAuth();
   const {
     filters,
     setFilter,
@@ -34,8 +36,6 @@ export default function ViewReports() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [pagination, setPagination] = useState({ page: 1, limit: 10, total: 0, totalPages: 0, hasNextPage: false });
-  const user = JSON.parse(localStorage.getItem("user") || "null");
-  const isAuthenticated = Boolean(localStorage.getItem("token"));
   const limit = 10;
 
   // Request lifecycle management: prevent stale responses from overwriting fresh results
