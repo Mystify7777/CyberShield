@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   clearCachedProfile,
+  persistCachedProfile,
   readCachedProfile,
   subscribeToProfile,
   updateCachedProfile,
@@ -50,5 +51,29 @@ test("profile store strips credentials and publishes updates", () => {
     globalThis.localStorage = previousLocalStorage;
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;
+  }
+});
+
+test("persistCachedProfile does not notify subscribers", () => {
+  const previousLocalStorage = globalThis.localStorage;
+  globalThis.localStorage = createStorage();
+
+  const updates = [];
+  const unsubscribe = subscribeToProfile((profile) => updates.push(profile));
+
+  try {
+    const persisted = persistCachedProfile({
+      _id: "user_1",
+      name: "Updated",
+      accessToken: "must-not-persist"
+    });
+
+    assert.deepEqual(persisted, { _id: "user_1", name: "Updated" });
+    assert.deepEqual(readCachedProfile(), persisted);
+    assert.equal(updates.length, 0);
+  } finally {
+    unsubscribe();
+    clearCachedProfile();
+    globalThis.localStorage = previousLocalStorage;
   }
 });
