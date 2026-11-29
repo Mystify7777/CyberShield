@@ -23,7 +23,6 @@ test("startup restoration and 401 recovery share one refresh-cookie rotation", a
   };
 
   try {
-    // These represent AuthContext startup and the API interceptor independently.
     const startupRestoration = refreshSession();
     const unauthorizedRecovery = refreshSession();
 
@@ -50,6 +49,43 @@ test("startup restoration and 401 recovery share one refresh-cookie rotation", a
     assert.equal(refreshCalls, 1);
   } finally {
     refreshClient.post = originalPost;
+  }
+});
+
+test("refresh coordinator uses the browser-wide Web Lock when available", async () => {
+  const originalPost = refreshClient.post;
+  const originalNavigator = globalThis.navigator;
+  let lockCalls = 0;
+
+  globalThis.navigator = {
+    locks: {
+      request: async (name, options, callback) => {
+        lockCalls += 1;
+        assert.equal(name, "cybershield-auth-refresh");
+        assert.deepEqual(options, { mode: "exclusive" });
+        return callback();
+      }
+    }
+  };
+
+  refreshClient.post = async () => ({
+    data: {
+      success: true,
+      data: {
+        accessToken: "locked-refresh-token",
+        user: { _id: "user_1" }
+      }
+    }
+  });
+
+  try {
+    const session = await refreshSession();
+    assert.equal(session.accessToken, "locked-refresh-token");
+    assert.equal(lockCalls, 1);
+  } finally {
+    refreshClient.post = originalPost;
+    if (originalNavigator === undefined) delete globalThis.navigator;
+    else globalThis.navigator = originalNavigator;
   }
 });
 
