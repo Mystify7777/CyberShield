@@ -1,9 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import API from "../services/api";
-import { clearAccessToken, setAccessToken } from "../services/authToken";
+import {
+  clearAccessToken,
+  setAccessToken,
+  subscribeToSessionInvalidation
+} from "../services/authToken";
 
 const AuthContext = createContext(null);
-
 const USER_STORAGE_KEY = "user";
 
 const readCachedUser = () => {
@@ -11,7 +14,7 @@ const readCachedUser = () => {
     const parsed = JSON.parse(localStorage.getItem(USER_STORAGE_KEY) || "null");
     if (!parsed || typeof parsed !== "object") return null;
 
-    const { token: _token, ...safeUser } = parsed;
+    const { token: _token, accessToken: _accessToken, ...safeUser } = parsed;
     return safeUser;
   } catch {
     return null;
@@ -32,6 +35,25 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(readCachedUser);
   const [isInitializing, setIsInitializing] = useState(true);
 
+  const updateUser = useCallback((updates) => {
+    setUser((currentUser) => {
+      if (!currentUser) return currentUser;
+
+      const nextUser = typeof updates === "function"
+        ? updates(currentUser)
+        : { ...currentUser, ...updates };
+
+      persistSafeUser(nextUser);
+      return nextUser;
+    });
+  }, []);
+
+  const clearSession = useCallback(() => {
+    clearAccessToken();
+    localStorage.removeItem(USER_STORAGE_KEY);
+    setUser(null);
+  }, []);
+
   const applySession = useCallback((session) => {
     const nextUser = session?.user || null;
 
@@ -45,12 +67,11 @@ export function AuthProvider({ children }) {
       persistSafeUser(nextUser);
       setUser(nextUser);
     } else {
-      localStorage.removeItem(USER_STORAGE_KEY);
-      setUser(null);
+      clearSession();
     }
 
     return nextUser;
-  }, []);
+  }, [clearSession]);
 
   const refreshSession = useCallback(async () => {
     try {
@@ -60,15 +81,17 @@ export function AuthProvider({ children }) {
       applySession(data);
       return data.user;
     } catch {
-      clearAccessToken();
-      localStorage.removeItem(USER_STORAGE_KEY);
-      setUser(null);
+      clearSession();
       return null;
     }
-  }, [applySession]);
+  }, [applySession, clearSession]);
 
   useEffect(() => {
     let mounted = true;
+
+    const unsubscribe = subscribeToSessionInvalidation(() => {
+      clearSession();
+    });
 
     refreshSession().finally(() => {
       if (mounted) setIsInitializing(false);
@@ -76,8 +99,9 @@ export function AuthProvider({ children }) {
 
     return () => {
       mounted = false;
+      unsubscribe();
     };
-  }, [refreshSession]);
+  }, [clearSession, refreshSession]);
 
   const login = useCallback(async (credentials) => {
     const { data } = await API.post("/auth/login", credentials, {
@@ -91,14 +115,12 @@ export function AuthProvider({ children }) {
     try {
       await API.post("/auth/logout", null, { _skipAuthRefresh: true });
     } catch {
-      // Local credential state must still be cleared if the server is unavailable.
+      // Local session state must still be cleared if the server is unavailable.
     } finally {
-      clearAccessToken();
-      localStorage.removeItem(USER_STORAGE_KEY);
-      setUser(null);
+      clearSession();
       window.location.assign(redirectPath);
     }
-  }, []);
+  }, [clearSession]);
 
   const value = useMemo(() => ({
     user,
@@ -106,8 +128,9 @@ export function AuthProvider({ children }) {
     isInitializing,
     login,
     logout,
-    refreshSession
-  }), [user, isInitializing, login, logout, refreshSession]);
+    refreshSession,
+    updateUser
+  }), [user, isInitializing, login, logout, refreshSession, updateUser]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
