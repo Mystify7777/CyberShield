@@ -6,30 +6,12 @@ import {
   invalidateSession,
   setAccessToken
 } from "./authToken";
+import { refreshSession } from "./refreshCoordinator";
 
 const API = axios.create({
   baseURL: getApiBaseUrl(),
   withCredentials: true
 });
-
-let refreshPromise = null;
-
-const refreshAccessToken = async () => {
-  if (!refreshPromise) {
-    refreshPromise = API.post("/auth/refresh", null, {
-      _skipAuthRefresh: true
-    })
-      .then((response) => {
-        setAccessToken(response.data.accessToken);
-        return response.data.accessToken;
-      })
-      .finally(() => {
-        refreshPromise = null;
-      });
-  }
-
-  return refreshPromise;
-};
 
 API.interceptors.request.use((req) => {
   const token = getAccessToken();
@@ -65,7 +47,9 @@ API.interceptors.response.use(
 
     if (status === 401 && !isAuthRequest && !alreadyRetried) {
       try {
-        const token = await refreshAccessToken();
+        const session = await refreshSession();
+        const token = session.accessToken;
+        setAccessToken(token);
         error.config._authRetry = true;
         error.config.headers = error.config.headers || {};
         error.config.headers.Authorization = `Bearer ${token}`;
