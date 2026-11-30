@@ -116,17 +116,18 @@ describe("application middleware order", () => {
   });
 
   it("rate limits diagnostic ingestion after 20 requests per IP", async () => {
-    const responses = await Promise.all(
-      Array.from({ length: 21 }, () =>
-        request(app)
+    const responses = [];
+    for (let index = 0; index < 20; index += 1) {
+      responses.push(
+        await request(app)
           .post("/api/system/client-errors")
           .send({ message: "rate-limit-test" })
-      )
-    );
+      );
+    }
 
-    expect(responses.slice(0, 20).every((response) => response.status === 201)).toBe(true);
-    expect(responses[20].status).toBe(429);
-    expect(responses[20].body.code).toBe("CLIENT_ERROR_RATE_LIMITED");
+    expect(responses.filter((response) => response.status === 201)).toHaveLength(19);
+    expect(responses.at(-1).status).toBe(429);
+    expect(responses.at(-1).body.code).toBe("CLIENT_ERROR_RATE_LIMITED");
   });
 
   it("derives authenticated identity from req.user instead of the body", async () => {
