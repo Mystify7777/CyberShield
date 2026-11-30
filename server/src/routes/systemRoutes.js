@@ -56,7 +56,9 @@ const clientErrorValidators = [
   body("componentStack").optional().isString().isLength({ max: 10000 }),
   body("source").optional().isIn(["UI", "API"]),
   body("path").optional().isString().isLength({ max: 512 }),
-  body("method").optional().isString().isLength({ max: 16 }),
+  body("method").optional().isString().isIn([
+    "GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"
+  ]),
   body("statusCode").optional().isInt({ min: 100, max: 599 }),
   body("userAgent").optional().isString().isLength({ max: 512 })
 ];
@@ -65,8 +67,8 @@ const clientErrorQueryValidators = [
   query("source").optional().isIn(["UI", "API"]),
   query("statusCode").optional().isInt({ min: 100, max: 599 }),
   query("q").optional().isString().isLength({ max: 100 }),
-  query("fromDate").optional().isISO8601({ strict: true }),
-  query("toDate").optional().isISO8601({ strict: true }),
+  query("fromDate").optional().matches(/^\\d{4}-\\d{2}-\\d{2}$/).isISO8601({ strict: true }),
+  query("toDate").optional().matches(/^\\d{4}-\\d{2}-\\d{2}$/).isISO8601({ strict: true }),
   query("range").optional().isIn(["24h", "7d"]),
   query("type").optional().isIn(["5xx"]),
   query("page").optional().isInt({ min: 1 }),
