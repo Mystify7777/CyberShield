@@ -4,6 +4,7 @@ import { body, query } from "express-validator";
 import { exportClientErrorsCsv, getClientErrors, logClientError } from "../controllers/systemController.js";
 import { optionalProtect, protect } from "../middlewares/authMiddleware.js";
 import { adminOnly } from "../middlewares/roleMiddleware.js";
+import { incrementMetric, METRIC_KEYS } from "../utils/metrics.js";
 
 const router = express.Router();
 const startedAt = Date.now();
@@ -17,6 +18,10 @@ const clientErrorLimiter = rateLimit({
     success: false,
     message: "Too many client error reports",
     code: "CLIENT_ERROR_RATE_LIMITED"
+  },
+  handler: (req, res, _next, options) => {
+    void incrementMetric(METRIC_KEYS.CLIENT_ERRORS_RATE_LIMITED).catch(() => {});
+    return res.status(options.statusCode).json(options.message);
   }
 });
 
