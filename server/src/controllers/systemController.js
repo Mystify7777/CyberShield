@@ -3,10 +3,10 @@ import { validationResult } from "express-validator";
 import { sendError, sendSuccess } from "../utils/response.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import { incrementMetric, METRIC_KEYS } from "../utils/metrics.js";
+import { normalizeDiagnosticText, redactDiagnosticText } from "../utils/diagnosticRedaction.js";
 
 const MAX_EXPORT_RECORDS = 5000;
 
-import { normalizeDiagnosticText, redactDiagnosticText } from "../utils/diagnosticRedaction.js";
 
 const escapeRegex = (value) => String(value).split("").map((char) =>
   ".+*?^$()[]{}|\\".includes(char) ? `\\${char}` : char
