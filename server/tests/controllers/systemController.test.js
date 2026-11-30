@@ -24,9 +24,16 @@ vi.mock("../../src/utils/metrics.js", () => ({
 
 const { exportClientErrorsCsv } = await import("../../src/controllers/systemController.js");
 
-const createResponse = () => ({
+const createResponse = () => {
+  let resolveDone;
+  const done = new Promise((resolve) => {
+    resolveDone = resolve;
+  });
+
+  return {
   headers: {},
   body: null,
+  done,
   status(code) {
     this.statusCode = code;
     return this;
@@ -36,13 +43,16 @@ const createResponse = () => ({
   },
   send(body) {
     this.body = body;
+    resolveDone();
     return this;
   },
   json(body) {
     this.body = body;
+    resolveDone();
     return this;
   }
-});
+  };
+};
 
 describe("system controller diagnostic export", () => {
   beforeEach(() => {
@@ -67,6 +77,7 @@ describe("system controller diagnostic export", () => {
     const res = createResponse();
 
     await exportClientErrorsCsv(req, res, vi.fn());
+    await res.done;
 
     expect(findMock).toHaveBeenCalledTimes(1);
     expect(limit).toHaveBeenCalledWith(5001);
@@ -94,6 +105,7 @@ describe("system controller diagnostic export", () => {
     const res = createResponse();
 
     await exportClientErrorsCsv(req, res, vi.fn());
+    await res.done;
 
     expect(res.body).toContain("'=SUM(A1:A2)");
   });
