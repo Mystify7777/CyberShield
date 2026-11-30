@@ -2,6 +2,7 @@ import ClientErrorLog from "../models/ClientErrorLog.js";
 import { validationResult } from "express-validator";
 import { sendError, sendSuccess } from "../utils/response.js";
 import asyncHandler from "../utils/asyncHandler.js";
+import { incrementMetric, METRIC_KEYS } from "../utils/metrics.js";
 
 const MAX_EXPORT_RECORDS = 5000;
 
@@ -77,8 +78,11 @@ export const logClientError = asyncHandler(async (req, res) => {
   const { message, stack, componentStack, source, path, method, statusCode, userAgent } = req.body;
   if (!message || !String(message).trim()) return sendError(res, 400, "Message is required");
   const authenticatedUserId = req.user?._id;
-  const created = await ClientErrorLog.create({
-    message: normalizeDiagnosticText(message, 2000),
+  let created;
+
+  try {
+    created = await ClientErrorLog.create({
+      message: normalizeDiagnosticText(message, 2000),
     stack: normalizeDiagnosticText(stack, 10000),
     componentStack: normalizeDiagnosticText(componentStack, 10000),
     source,
