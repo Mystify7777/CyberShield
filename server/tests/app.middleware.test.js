@@ -185,7 +185,7 @@ describe("application middleware order", () => {
       "email user@example.com",
       "password=hunter2",
       "https://example.test/reset?token=secret-query-token"
-    ].join(" ");
+    ].join("\n");
 
     const redacted = redactDiagnosticText(input);
 
