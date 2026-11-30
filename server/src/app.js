@@ -33,105 +33,101 @@ const isProduction = process.env.NODE_ENV === "production";
 
 const allowedOriginsEnv = process.env.ALLOWED_ORIGINS || "";
 const allowedOrigins = allowedOriginsEnv
-	.split(",")
-	.map((origin) => origin.trim())
-	.filter(Boolean);
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 const corsOptions = {
-	origin: (origin, callback) => {
-		if (!origin) {
-			return callback(null, true);
-		}
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
 
-		let hostname;
+    let hostname;
 
-		try {
-			hostname = new URL(origin).hostname;
-		} catch {
-			// Malformed Origin header: deny without throwing to avoid 500 errors
-			return callback(null, false);
-		}
+    try {
+      hostname = new URL(origin).hostname;
+    } catch {
+      return callback(null, false);
+    }
 
-		const isLocalDevOrigin = !isProduction && (hostname === "localhost" || hostname === "127.0.0.1");
+    const isLocalDevOrigin =
+      !isProduction && (hostname === "localhost" || hostname === "127.0.0.1");
 
-		const isAllowedByEnv = allowedOrigins.some((allowedOrigin) => {
-			try {
-				const allowedHostname = new URL(allowedOrigin).hostname;
-				return allowedHostname === hostname;
-			} catch {
-				// If allowedOrigin is not a full URL, fall back to direct comparison
-				return allowedOrigin === origin || allowedOrigin === hostname;
-			}
-		});
+    const isAllowedByEnv = allowedOrigins.some((allowedOrigin) => {
+      try {
+        const allowedHostname = new URL(allowedOrigin).hostname;
+        return allowedHostname === hostname;
+      } catch {
+        return allowedOrigin === origin || allowedOrigin === hostname;
+      }
+    });
 
-		if (isLocalDevOrigin || isAllowedByEnv) {
-			return callback(null, true);
-		}
-
-		// Disallowed origin: cleanly deny without throwing
-		return callback(null, false);
-	},
-	methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-	allowedHeaders: ["Content-Type", "Authorization"],
-	credentials: true
+    return callback(null, isLocalDevOrigin || isAllowedByEnv);
+  },
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+  credentials: true
 };
 
 const apiLimiter = rateLimit({
-	windowMs: 15 * 60 * 1000,
-	max: 100
+  windowMs: 15 * 60 * 1000,
+  max: 100
 });
 
 const shouldSkipGlobalRateLimit = (req) => {
-	const path = req.originalUrl || "";
+  const requestPath = req.originalUrl || "";
 
-	return (
-		req.method === "GET" && (
-			path.startsWith("/api/system/health") ||
-			path.startsWith("/api/system/version") ||
-			path.startsWith("/api/system/uptime") ||
-			path.startsWith("/api/reports") ||
-			path.startsWith("/api/admin/reports") ||
-			path.startsWith("/api/notifications")
-		)
-	);
+  return (
+    req.method === "GET" &&
+    (
+      requestPath.startsWith("/api/system/health") ||
+      requestPath.startsWith("/api/system/version") ||
+      requestPath.startsWith("/api/system/uptime") ||
+      requestPath.startsWith("/api/reports") ||
+      requestPath.startsWith("/api/admin/reports") ||
+      requestPath.startsWith("/api/notifications")
+    )
+  );
 };
 
-// Security Middleware
 app.use(helmet());
 app.use(cors(corsOptions));
 app.options(/.*/, cors(corsOptions));
 
-// Parse bodies before middleware that validates or sanitizes req.body.
+// The diagnostic endpoint gets its own parser so its 32 KB bound is enforced
+// before the global JSON parser can accept a larger payload.
+app.use((req, res, next) => {
+  if (req.method === "POST" && req.path === "/api/system/client-errors") {
+    return express.json({ limit: "32kb" })(req, res, next);
+  }
+
+  return next();
+});
+
 app.use(express.json());
 app.use(cookieParser());
 
 app.use(xssMiddleware);
 app.use(sanitizeMiddleware);
 app.use((req, res, next) => {
-	if (shouldSkipGlobalRateLimit(req)) {
-		return next();
-	}
-
-	return apiLimiter(req, res, next);
+  if (shouldSkipGlobalRateLimit(req)) return next();
+  return apiLimiter(req, res, next);
 });
 
-// Standard Middleware
 app.use(morgan("dev"));
 if (isDebugLogsEnabled()) {
-	app.use((req, res, next) => {
-		const start = Date.now();
-		res.on("finish", () => {
-			logInfo("HTTP", `${req.method} ${req.originalUrl} -> ${res.statusCode}`, {
-				durationMs: Date.now() - start
-			});
-		});
-		next();
-	});
+  app.use((req, res, next) => {
+    const start = Date.now();
+    res.on("finish", () => {
+      logInfo("HTTP", `${req.method} ${req.originalUrl} -> ${res.statusCode}`, {
+        durationMs: Date.now() - start
+      });
+    });
+    next();
+  });
 }
-// Serve static files
+
 app.use("/uploads", express.static(path.join(__dirname, "../uploads")));
 
-// Routes
 app.use("/api/auth", authRoutes);
 app.use("/api/reports", reportRoutes);
 app.use("/api/ai", aiRoutes);
@@ -147,10 +143,9 @@ app.use("/api/users", userRoutes);
 app.use("/api/trustscan", trustScanRoutes);
 
 app.get("/", (req, res) => {
-	res.send("API is running...");
+  res.send("API is running...");
 });
 
-// Keep unmatched API routes on the same JSON response contract.
 app.use("/api", (req, res) => {
   res.status(404).json({
     success: false,
