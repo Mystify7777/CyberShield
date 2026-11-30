@@ -43,6 +43,8 @@ vi.mock("../src/utils/metrics.js", () => ({
 }));
 
 const { default: app } = await import("../src/app.js");
+clientErrorCreate.mockResolvedValue({ _id: "error_1" });
+
 const {
   buildClientErrorQuery,
   logClientError,
