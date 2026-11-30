@@ -32,7 +32,7 @@ const escapeRegex = (value) => String(value).split("").map((char) =>
   ".+*?^$()[]{}|\\".includes(char) ? `\\${char}` : char
 ).join("");
 
-const buildClientErrorQuery = ({ source, statusCode, q, fromDate, toDate, range, type }) => {
+export const buildClientErrorQuery = ({ source, statusCode, q, fromDate, toDate, range, type }) => {
   const query = {};
   if (source !== undefined) query.source = source;
   if (statusCode !== undefined) query.statusCode = Number(statusCode);
