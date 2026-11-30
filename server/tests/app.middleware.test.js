@@ -175,7 +175,8 @@ describe("application middleware order", () => {
       "Authorization: Bearer abc.def.ghi",
       "cookie: session=secret-cookie",
       "email user@example.com",
-      "password=hunter2"
+      "password=hunter2",
+      "https://example.test/reset?token=secret-query-token"
     ].join(" ");
 
     const redacted = redactDiagnosticText(input);
@@ -184,7 +185,8 @@ describe("application middleware order", () => {
     expect(redacted).not.toContain("secret-cookie");
     expect(redacted).not.toContain("user@example.com");
     expect(redacted).not.toContain("hunter2");
-    expect(redacted.match(/\[REDACTED\]/g)).toHaveLength(4);
+    expect(redacted).not.toContain("secret-query-token");
+    expect(redacted.match(/\[REDACTED\]/g)).toHaveLength(5);
   });
 
   it("returns a stable JSON 404 for unknown API routes", async () => {
