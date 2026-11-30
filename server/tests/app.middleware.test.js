@@ -43,7 +43,11 @@ vi.mock("../src/utils/metrics.js", () => ({
 }));
 
 const { default: app } = await import("../src/app.js");
-const { logClientError, redactDiagnosticText } = await import("../src/controllers/systemController.js");
+const {
+  buildClientErrorQuery,
+  logClientError,
+  redactDiagnosticText
+} = await import("../src/controllers/systemController.js");
 
 describe("application middleware order", () => {
   it("parses JSON before XSS and Mongo-key sanitization", async () => {
@@ -157,6 +161,11 @@ describe("application middleware order", () => {
       identityType: "authenticated"
     }));
     expect(clientErrorCreate.mock.calls.at(-1)[0].userId).not.toBe("forged-user-id");
+  });
+
+  it("treats admin search input as literal text instead of executable regex", () => {
+    const query = buildClientErrorQuery({ q: ".*" });
+    expect(query.$or[0].message.$regex).toBe("\\." + "\\*");
   });
 
   it("redacts secrets and PII from diagnostic text", () => {
