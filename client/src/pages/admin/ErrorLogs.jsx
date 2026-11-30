@@ -104,6 +104,7 @@ export default function ErrorLogs() {
       window.URL.revokeObjectURL(url);
     } catch (error) {
       console.error(error);
+      setError(error.response?.data?.message || "Failed to export client error logs");
     } finally {
       setExporting(false);
     }
