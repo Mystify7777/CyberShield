@@ -111,6 +111,36 @@ app.use((req, res, next) => {
 });
 
 app.use(express.json());
+
+const diagnosticFields = new Set([
+  "message",
+  "stack",
+  "componentStack",
+  "source",
+  "path",
+  "method",
+  "statusCode",
+  "userAgent"
+]);
+
+app.use((req, res, next) => {
+  if (req.method === "POST" && req.path === "/api/system/client-errors") {
+    const unknownFields = Object.keys(req.body || {}).filter(
+      (field) => !diagnosticFields.has(field)
+    );
+
+    if (unknownFields.length > 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Unknown diagnostic fields",
+        code: "DIAGNOSTIC_UNKNOWN_FIELD"
+      });
+    }
+  }
+
+  return next();
+});
+
 app.use(cookieParser());
 
 app.use(xssMiddleware);
