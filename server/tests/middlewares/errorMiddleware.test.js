@@ -1,5 +1,5 @@
 import multer from "multer";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { logErrorMock } = vi.hoisted(() => ({
   logErrorMock: vi.fn()
@@ -21,6 +21,9 @@ const createResponse = () => {
 };
 
 describe("errorHandler", () => {
+  beforeEach(() => {
+    logErrorMock.mockClear();
+  });
   it("masks unexpected 5xx details and logs only safe metadata", () => {
     const req = { method: "GET", originalUrl: "/api/test" };
     const res = createResponse();
