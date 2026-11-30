@@ -75,27 +75,35 @@ const csvEscape = (value) => {
 export const logClientError = asyncHandler(async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return sendError(res, 400, "Validation failed", errors.array());
+
   const { message, stack, componentStack, source, path, method, statusCode, userAgent } = req.body;
   if (!message || !String(message).trim()) return sendError(res, 400, "Message is required");
+
   const authenticatedUserId = req.user?._id;
   let created;
 
   try {
     created = await ClientErrorLog.create({
       message: normalizeDiagnosticText(message, 2000),
-    stack: normalizeDiagnosticText(stack, 10000),
-    componentStack: normalizeDiagnosticText(componentStack, 10000),
-    source,
-    path: normalizeDiagnosticText(path, 512),
-    method: normalizeDiagnosticText(method, 16)?.toUpperCase(),
-    statusCode,
-    userAgent: normalizeDiagnosticText(userAgent, 512),
-    userId: authenticatedUserId,
-    identityType: authenticatedUserId ? "authenticated" : "anonymous"
-  });
+      stack: normalizeDiagnosticText(stack, 10000),
+      componentStack: normalizeDiagnosticText(componentStack, 10000),
+      source,
+      path: normalizeDiagnosticText(path, 512),
+      method: normalizeDiagnosticText(method, 16)?.toUpperCase(),
+      statusCode,
+      userAgent: normalizeDiagnosticText(userAgent, 512),
+      userId: authenticatedUserId,
+      identityType: authenticatedUserId ? "authenticated" : "anonymous"
+    });
+
+    void incrementMetric(METRIC_KEYS.CLIENT_ERRORS_ACCEPTED).catch(() => {});
+  } catch (error) {
+    void incrementMetric(METRIC_KEYS.CLIENT_ERRORS_FAILED).catch(() => {});
+    throw error;
+  }
+
   return sendSuccess(res, { id: created._id }, 201, "Client error logged");
 });
-
 export const getClientErrors = asyncHandler(async (req, res) => {
   if (!validateQuery(req, res)) return;
   const page = Math.max(1, Number(req.query.page) || 1);
