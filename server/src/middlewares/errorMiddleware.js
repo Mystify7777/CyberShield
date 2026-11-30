@@ -25,13 +25,6 @@ const getSafeErrorResponse = (err, statusCode) => {
     };
   }
 
-  if (err?.type === "entity.too.large" || statusCode === 413) {
-    return {
-      message: "Request body too large",
-      code: "PAYLOAD_TOO_LARGE"
-    };
-  }
-
   if (err instanceof multer.MulterError && err.code === "LIMIT_FILE_SIZE") {
     const maxUploadMb = Number(process.env.UPLOAD_MAX_FILE_SIZE_MB) || 50;
     return {
@@ -44,6 +37,13 @@ const getSafeErrorResponse = (err, statusCode) => {
     return {
       message: "Invalid file type",
       code: "INVALID_FILE_TYPE"
+    };
+  }
+
+  if (err?.type === "entity.too.large") {
+    return {
+      message: "Request body too large",
+      code: "PAYLOAD_TOO_LARGE"
     };
   }
 
