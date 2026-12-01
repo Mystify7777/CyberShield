@@ -44,6 +44,7 @@ export default function TrustScanReport() {
 
   const shareReport = async () => {
     try {
+      await API.patch(`/trustscan/report/${report._id}/public`, { isPublic: true });
       const publicUrl = `${window.location.origin}/trustscan/report/${report._id}/public`;
       await navigator.clipboard.writeText(publicUrl);
       toast.success("Public report link copied");
