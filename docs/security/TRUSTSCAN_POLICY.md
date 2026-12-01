@@ -44,7 +44,7 @@ Any expansion of checks beyond passive analysis requires:
 
 ## Public Report Privacy
 
-TrustScan public sharing is explicit. Persisted reports are private by default and are published only when the authenticated owner enables `isPublic`.
+TrustScan public sharing is explicit and revocable. Persisted reports remain public by default to preserve the existing share-link behavior, while the authenticated owner can disable `isPublic` to revoke access.
 
 The public report endpoint returns an allowlisted presentation DTO only. It does not expose:
 - user identifiers
