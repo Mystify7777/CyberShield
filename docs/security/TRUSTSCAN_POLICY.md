@@ -40,3 +40,17 @@ Any expansion of checks beyond passive analysis requires:
 2. legal review
 3. policy update
 4. explicit release note entry
+
+
+## Public Report Privacy
+
+TrustScan public sharing is explicit. Persisted reports are private by default and are published only when the authenticated owner enables `isPublic`.
+
+The public report endpoint returns an allowlisted presentation DTO only. It does not expose:
+- user identifiers
+- job identifiers
+- report visibility state
+- internal scan metadata
+- unapproved database properties
+
+Owners can revoke public visibility through the protected report visibility endpoint. A revoked report is no longer addressable through the public endpoint.
