@@ -225,7 +225,7 @@ describe("TrustScan Routes", () => {
     it("publishes and revokes a report for its owner", async () => {
       const report = {
         userId,
-        isPublic: false,
+        isPublic: true,
         save: vi.fn().mockResolvedValue(true)
       };
       mocks.reportFindOne.mockResolvedValue(report);
