@@ -142,7 +142,7 @@ export default function PublicTrustScanReport() {
 
                   <DomainCard factor={dnsFactor} />
 
-                  <ReputationCard factor={reputationFactor} scanMetadata={report.scanMetadata} />
+                  <ReputationCard factor={reputationFactor} />
                 </div>
 
                 {report.scanDurationMs && (
