@@ -1,6 +1,5 @@
-export default function ReputationCard({ factor, scanMetadata }) {
-  const reputation = scanMetadata?.reputation || {};
-  const failureReason = reputation.reason;
+export default function ReputationCard({ factor }) {
+  const failureReason = factor?.reason;
 
   const reasonDisplay = {
     service_unavailable: "Service was unavailable during this scan.",
