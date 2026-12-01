@@ -32,12 +32,14 @@ Current state:
 - POST /trustscan (Protected)
 - GET /trustscan/:id (Protected)
 - GET /trustscan/report/:id/public (Public)
+- PATCH /trustscan/report/:id/public (Protected)
 - GET /trustscan/history (Protected)
 
 Behavior notes:
 - POST /trustscan normalizes the URL and creates a TrustScan job.
 - GET /trustscan/:id advances job state and returns the job plus report when completed.
-- GET /trustscan/report/:id/public exposes a read-only report view for shared links.
+- PATCH /trustscan/report/:id/public toggles whether the authenticated owner has published the report.
+- GET /trustscan/report/:id/public exposes only the documented public report DTO when isPublic is true; private reports return 404.
 - GET /trustscan/history returns authenticated report history.
 
 ## Articles
