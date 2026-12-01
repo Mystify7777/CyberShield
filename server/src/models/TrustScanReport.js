@@ -14,6 +14,11 @@ const trustScanReportSchema = new mongoose.Schema(
       required: true,
       index: true
     },
+    isPublic: {
+      type: Boolean,
+      default: false,
+      index: true
+    },
     url: {
       type: String,
       required: true
