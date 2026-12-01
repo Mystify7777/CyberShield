@@ -112,7 +112,7 @@ Purpose: persisted TrustScan findings and scorecards.
 Fields:
 - jobId reference
 - userId reference
-- isPublic (boolean, default false)
+- isPublic (boolean, default true)
 - url
 - normalizedDomain
 - score
