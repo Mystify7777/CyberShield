@@ -127,8 +127,9 @@ describe("TrustScan Routes", () => {
 
   describe("GET /api/trustscan/report/:id/public", () => {
     it("returns a public report without auth", async () => {
-      mocks.reportFindOne.mockResolvedValue({
-        url: "https://example.com/",
+      mocks.reportFindOne.mockReturnValue({
+        lean: vi.fn().mockResolvedValue({
+          url: "https://example.com/",
         normalizedDomain: "example.com",
         score: 90,
         verdict: "SAFE",
@@ -164,6 +165,7 @@ describe("TrustScan Routes", () => {
           ssl: { reason: "success" }
         },
         createdAt: "2026-04-23T12:00:00.000Z"
+        })
       });
 
       const res = await request(app).get("/api/trustscan/report/report_public/public");
