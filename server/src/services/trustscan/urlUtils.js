@@ -143,13 +143,21 @@ const resolveHostname = async (hostname) => {
     verbatim: true
   });
 
+  let timeoutId;
+
   const timeoutPromise = new Promise((_, reject) => {
-    setTimeout(() => reject(new Error("DNS resolution timed out")), DNS_TIMEOUT_MS);
+    timeoutId = setTimeout(() => reject(new Error("DNS resolution timed out")), DNS_TIMEOUT_MS);
   });
 
-  const addresses = await Promise.race([lookupPromise, timeoutPromise]);
+  try {
+    const addresses = await Promise.race([lookupPromise, timeoutPromise]);
 
-  return [...new Map(addresses.map(({ address, family }) => [address, { address, family }])).values()];
+    return [
+      ...new Map(addresses.map(({ address, family }) => [address, { address, family }])).values()
+    ];
+  } finally {
+    clearTimeout(timeoutId);
+  }
 };
 
 export const normalizeTarget = (rawUrl) => {
