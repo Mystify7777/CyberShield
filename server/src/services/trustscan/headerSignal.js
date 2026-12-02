@@ -40,7 +40,9 @@ const requestHeaders = async (method, target, redirectCount = 0) => {
           response.destroy();
 
           if (redirectCount >= MAX_REDIRECTS) {
-            reject(new Error("Too many redirects"));
+            const error = new Error("Too many redirects");
+            error.code = "ERR_TOO_MANY_REDIRECTS";
+            reject(error);
             return;
           }
 
@@ -54,6 +56,9 @@ const requestHeaders = async (method, target, redirectCount = 0) => {
             );
             resolve(finalResponse);
           } catch (error) {
+            if (error?.message?.includes("non-public address")) {
+              error.code = "ERR_UNSAFE_TARGET";
+            }
             reject(error);
           }
           return;
@@ -137,11 +142,21 @@ export const checkSecurityHeaders = async (rawUrl) => {
   try {
     const target = await validateTarget(rawUrl);
 
-    let response = null;
+    let response;
 
     try {
       response = await requestHeaders("HEAD", target);
-    } catch {
+    } catch (error) {
+      // A failed HEAD request must not trigger a second network path when the
+      // failure is a redirect-validation or redirect-limit rejection. Doing
+      // so would replay the rejected redirect chain with GET.
+      if (
+        error?.code === "ERR_UNSAFE_TARGET" ||
+        error?.code === "ERR_TOO_MANY_REDIRECTS"
+      ) {
+        throw error;
+      }
+
       response = null;
     }
 
