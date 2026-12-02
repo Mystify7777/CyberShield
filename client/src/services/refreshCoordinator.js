@@ -6,17 +6,27 @@ const REFRESH_CHANNEL_NAME = "cybershield-auth";
 let refreshPromise = null;
 const sessionListeners = new Set();
 
-const refreshChannel = typeof BroadcastChannel !== "undefined"
-  ? new BroadcastChannel(REFRESH_CHANNEL_NAME)
-  : null;
+let refreshChannel = null;
 
-refreshChannel?.addEventListener("message", (event) => {
-  if (event.data?.type !== "session-refreshed" || !event.data.session) {
-    return;
+const getRefreshChannel = () => {
+  if (!refreshChannel && typeof BroadcastChannel !== "undefined") {
+    refreshChannel = new BroadcastChannel(REFRESH_CHANNEL_NAME);
+    refreshChannel.addEventListener("message", (event) => {
+      if (event.data?.type !== "session-refreshed" || !event.data.session) {
+        return;
+      }
+
+      sessionListeners.forEach((listener) => listener(event.data.session));
+    });
   }
 
-  sessionListeners.forEach((listener) => listener(event.data.session));
-});
+  return refreshChannel;
+};
+
+export const closeRefreshChannel = () => {
+  refreshChannel?.close();
+  refreshChannel = null;
+};
 
 export const refreshClient = axios.create({
   baseURL: getApiBaseUrl(),
@@ -27,7 +37,7 @@ const performRefresh = async () => {
   const { data } = await refreshClient.post("/auth/refresh", null);
   const session = data.data;
 
-  refreshChannel?.postMessage({
+  getRefreshChannel()?.postMessage({
     type: "session-refreshed",
     session
   });
