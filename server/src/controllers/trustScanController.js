@@ -20,6 +20,7 @@ import {
 import { calculateScoreAndVerdict } from "../services/trustscan/scoringService.js";
 import { buildTrustScanSummary } from "../services/trustscan/summaryService.js";
 import asyncHandler from "../utils/asyncHandler.js";
+import { validateTarget } from "../services/trustscan/urlUtils.js";
 
 const TRUSTSCAN_CACHE_TTL_MS = 10 * 60 * 1000;
 const trustScanReportCache = new Map();
@@ -323,10 +324,18 @@ export const createTrustScan = asyncHandler(async (req, res) => {
     return sendError(res, 400, "Valid URL is required");
   }
 
-  const normalized = getNormalizedDomain(url.trim());
-  if (!normalized) {
-    return sendError(res, 400, "Invalid URL format");
+  let normalizedTarget;
+
+  try {
+    normalizedTarget = await validateTarget(url.trim());
+  } catch {
+    return sendError(res, 400, "Target is not allowed");
   }
+
+  const normalized = {
+    url: normalizedTarget.url,
+    normalizedDomain: normalizedTarget.hostname.toLowerCase()
+  };
 
   // Per-user rate limit: max 5 scans per hour
   const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
