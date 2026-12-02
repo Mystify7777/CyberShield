@@ -2,6 +2,7 @@ import { normalizeTarget } from "./urlUtils.js";
 
 const GOOGLE_SAFE_BROWSING_SOURCE = "Google Safe Browsing";
 const GOOGLE_SAFE_BROWSING_ENDPOINT = "https://safebrowsing.googleapis.com/v4/threatMatches:find";
+const REPUTATION_TIMEOUT_MS = 5000;
 
 const buildRequestBody = (url) => ({
   client: {
@@ -43,7 +44,8 @@ export const checkReputationSignals = async (rawUrl) => {
       headers: {
         "content-type": "application/json"
       },
-      body: JSON.stringify(buildRequestBody(url))
+      body: JSON.stringify(buildRequestBody(url)),
+      signal: AbortSignal.timeout(REPUTATION_TIMEOUT_MS)
     });
 
     if (!response.ok) {
