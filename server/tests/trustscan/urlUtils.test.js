@@ -43,8 +43,12 @@ describe("TrustScan target policy", () => {
     ["fc00::1", true],
     ["fe80::1", true],
     ["ff02::1", true],
-    ["2001:4860:4860::8888", false],
-    ["::ffff:127.0.0.1", true]
+    ["::ffff:127.0.0.1", true],
+    ["::192.168.1.1", true],
+    ["2002:c0a8:0101::1", true],
+    ["2001:0000:4136:e378::1", true],
+    ["64:ff9b::c0a8:0101", true],
+    ["2001:4860:4860::8888", false]
   ])("classifies %s as non-public=%s", (address, expected) => {
     expect(isNonPublicIp(address)).toBe(expected);
   });
