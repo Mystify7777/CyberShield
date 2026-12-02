@@ -17,8 +17,7 @@ const headerWeights = {
   "permissions-policy": { key: "Permissions-Policy", impact: 0, label: "Permissions-Policy" }
 };
 
-const requestHeaders = async (method, url, redirectCount = 0) => {
-  const target = await validateTarget(url);
+const requestHeaders = async (method, target, redirectCount = 0) => {
   const client = target.protocol === "http:" ? http : https;
 
   return await new Promise((resolve, reject) => {
@@ -50,7 +49,7 @@ const requestHeaders = async (method, url, redirectCount = 0) => {
             const nextTarget = await validateTarget(nextUrl);
             const finalResponse = await requestHeaders(
               method,
-              nextTarget.url,
+              nextTarget,
               redirectCount + 1
             );
             resolve(finalResponse);
@@ -141,13 +140,13 @@ export const checkSecurityHeaders = async (rawUrl) => {
     let response = null;
 
     try {
-      response = await requestHeaders("HEAD", target.url);
+      response = await requestHeaders("HEAD", target);
     } catch {
       response = null;
     }
 
     if (!response || (response.statusCode ?? response.status) === 405) {
-      response = await requestHeaders("GET", target.url);
+      response = await requestHeaders("GET", target);
     }
 
     const report = extractHeaderReport(response.headers);
