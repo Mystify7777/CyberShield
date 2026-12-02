@@ -187,6 +187,7 @@ describe("checkSecurityHeaders", () => {
     expect(result.reason).toBe("network_error");
     expect(result.error).toBe("Target hostname resolves to a non-public address");
     expect(mocks.httpsRequest).toHaveBeenCalledTimes(1);
+    expect(mocks.httpsRequest.mock.calls[0][0].method).toBe("HEAD");
   });
 
   it("stops redirect chains after the configured limit", async () => {
