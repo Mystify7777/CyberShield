@@ -1,18 +1,22 @@
 import tls from "tls";
-import { normalizeTarget } from "./urlUtils.js";
+import {
+  createPinnedLookup,
+  validateTarget
+} from "./urlUtils.js";
 
 const SSL_TIMEOUT_MS = 6000;
 
 export const runSslTlsCheck = async (rawUrl) => {
   try {
-    const { hostname, port } = normalizeTarget(rawUrl);
+    const target = await validateTarget(rawUrl);
 
     return await new Promise((resolve) => {
       const socket = tls.connect(
         {
-          host: hostname,
-          port,
-          servername: hostname,
+          host: target.hostname,
+          port: target.port,
+          lookup: createPinnedLookup(target),
+          servername: target.hostname,
           rejectUnauthorized: false
         },
         () => {
