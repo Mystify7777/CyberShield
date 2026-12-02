@@ -207,7 +207,9 @@ describe("TrustScan Routes", () => {
     });
 
     it("returns 404 when the public report does not exist or is private", async () => {
-      mocks.reportFindOne.mockResolvedValue(null);
+      mocks.reportFindOne.mockReturnValue({
+        lean: vi.fn().mockResolvedValue(null)
+      });
 
       const res = await request(app).get("/api/trustscan/report/private-report/public");
 
