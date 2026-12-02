@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { refreshClient, refreshSession } from "./refreshCoordinator.js";
+import {
+  closeRefreshChannel,
+  refreshClient,
+  refreshSession
+} from "./refreshCoordinator.js";
 
 const deferred = () => {
   let resolve;
@@ -104,5 +108,59 @@ test("refresh coordinator clears a rejected in-flight operation for a later retr
     assert.equal(refreshCalls, 2);
   } finally {
     refreshClient.post = originalPost;
+  }
+});
+
+
+test("BroadcastChannel is lazy and can be closed cleanly", async () => {
+  const originalBroadcastChannel = globalThis.BroadcastChannel;
+  const originalPost = refreshClient.post;
+  const instances = [];
+
+  class FakeBroadcastChannel {
+    constructor(name) {
+      this.name = name;
+      this.closed = false;
+      instances.push(this);
+    }
+
+    addEventListener() {}
+
+    postMessage() {}
+
+    close() {
+      this.closed = true;
+    }
+  }
+
+  globalThis.BroadcastChannel = FakeBroadcastChannel;
+  refreshClient.post = async () => ({
+    data: {
+      success: true,
+      data: {
+        accessToken: "lifecycle-token",
+        user: { _id: "user_1" }
+      }
+    }
+  });
+
+  try {
+    closeRefreshChannel();
+    assert.equal(instances.length, 0);
+
+    await refreshSession();
+    assert.equal(instances.length, 1);
+    assert.equal(instances[0].name, "cybershield-auth");
+
+    closeRefreshChannel();
+    assert.equal(instances[0].closed, true);
+  } finally {
+    refreshClient.post = originalPost;
+    closeRefreshChannel();
+    if (originalBroadcastChannel === undefined) {
+      delete globalThis.BroadcastChannel;
+    } else {
+      globalThis.BroadcastChannel = originalBroadcastChannel;
+    }
   }
 });
