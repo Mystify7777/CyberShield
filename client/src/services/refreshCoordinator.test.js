@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {
   closeRefreshChannel,
   refreshClient,
-  refreshSession
+  refreshSession,
+  subscribeToRemoteSession
 } from "./refreshCoordinator.js";
 
 const deferred = () => {
@@ -112,21 +113,26 @@ test("refresh coordinator clears a rejected in-flight operation for a later retr
 });
 
 
-test("BroadcastChannel is lazy and can be closed cleanly", async () => {
+test("BroadcastChannel stays closed until a refresh needs cross-tab messaging", () => {
   const originalBroadcastChannel = globalThis.BroadcastChannel;
-  const originalPost = refreshClient.post;
   const instances = [];
 
   class FakeBroadcastChannel {
     constructor(name) {
       this.name = name;
+      this.listeners = new Map();
       this.closed = false;
+      this.posted = [];
       instances.push(this);
     }
 
-    addEventListener() {}
+    addEventListener(type, listener) {
+      this.listeners.set(type, listener);
+    }
 
-    postMessage() {}
+    postMessage(message) {
+      this.posted.push(message);
+    }
 
     close() {
       this.closed = true;
@@ -134,33 +140,93 @@ test("BroadcastChannel is lazy and can be closed cleanly", async () => {
   }
 
   globalThis.BroadcastChannel = FakeBroadcastChannel;
-  refreshClient.post = async () => ({
-    data: {
-      success: true,
-      data: {
-        accessToken: "lifecycle-token",
-        user: { _id: "user_1" }
-      }
-    }
-  });
 
   try {
     closeRefreshChannel();
     assert.equal(instances.length, 0);
 
-    await refreshSession();
-    assert.equal(instances.length, 1);
-    assert.equal(instances[0].name, "cybershield-auth");
+    const session = { accessToken: "broadcast-token", user: { _id: "user_1" } };
+    const originalPost = refreshClient.post;
+    refreshClient.post = async () => ({ data: { data: session } });
 
+    return refreshSession().then((result) => {
+      assert.strictEqual(result, session);
+      assert.equal(instances.length, 1);
+      assert.equal(instances[0].name, "cybershield-auth");
+      assert.deepEqual(instances[0].posted, [{
+        type: "session-refreshed",
+        session
+      }]);
+
+      closeRefreshChannel();
+      assert.equal(instances[0].closed, true);
+
+      refreshClient.post = originalPost;
+      closeRefreshChannel();
+      if (originalBroadcastChannel === undefined) delete globalThis.BroadcastChannel;
+      else globalThis.BroadcastChannel = originalBroadcastChannel;
+    }).catch((error) => {
+      refreshClient.post = originalPost;
+      closeRefreshChannel();
+      if (originalBroadcastChannel === undefined) delete globalThis.BroadcastChannel;
+      else globalThis.BroadcastChannel = originalBroadcastChannel;
+      throw error;
+    });
+  } catch (error) {
     closeRefreshChannel();
+    if (originalBroadcastChannel === undefined) delete globalThis.BroadcastChannel;
+    else globalThis.BroadcastChannel = originalBroadcastChannel;
+    throw error;
+  }
+});
+
+test("closing the BroadcastChannel allows a clean channel to be created again", async () => {
+  const originalBroadcastChannel = globalThis.BroadcastChannel;
+  const instances = [];
+
+  class FakeBroadcastChannel {
+    constructor(name) {
+      this.name = name;
+      this.listeners = new Map();
+      this.closed = false;
+      this.posted = [];
+      instances.push(this);
+    }
+
+    addEventListener(type, listener) {
+      this.listeners.set(type, listener);
+    }
+
+    postMessage(message) {
+      this.posted.push(message);
+    }
+
+    close() {
+      this.closed = true;
+    }
+  }
+
+  globalThis.BroadcastChannel = FakeBroadcastChannel;
+  const originalPost = refreshClient.post;
+  refreshClient.post = async () => ({
+    data: {
+      data: { accessToken: "cycle-token", user: { _id: "user_1" } }
+    }
+  });
+
+  try {
+    await refreshSession();
+    closeRefreshChannel();
+    await refreshSession();
+
+    assert.equal(instances.length, 2);
     assert.equal(instances[0].closed, true);
+    assert.equal(instances[1].closed, false);
+    assert.notStrictEqual(instances[0], instances[1]);
   } finally {
     refreshClient.post = originalPost;
     closeRefreshChannel();
-    if (originalBroadcastChannel === undefined) {
-      delete globalThis.BroadcastChannel;
-    } else {
-      globalThis.BroadcastChannel = originalBroadcastChannel;
-    }
+    if (originalBroadcastChannel === undefined) delete globalThis.BroadcastChannel;
+    else globalThis.BroadcastChannel = originalBroadcastChannel;
   }
 });
