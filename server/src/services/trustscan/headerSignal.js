@@ -48,7 +48,13 @@ const requestHeaders = async (method, target, redirectCount = 0) => {
 
           try {
             const nextUrl = new URL(location, target.url).toString();
-            const nextTarget = await validateTarget(nextUrl);
+            let nextTarget;
+            try {
+              nextTarget = await validateTarget(nextUrl);
+            } catch (error) {
+              error.code = "ERR_UNSAFE_TARGET";
+              throw error;
+            }
             const finalResponse = await requestHeaders(
               method,
               nextTarget,
@@ -56,9 +62,6 @@ const requestHeaders = async (method, target, redirectCount = 0) => {
             );
             resolve(finalResponse);
           } catch (error) {
-            if (error?.message?.includes("non-public address")) {
-              error.code = "ERR_UNSAFE_TARGET";
-            }
             reject(error);
           }
           return;
