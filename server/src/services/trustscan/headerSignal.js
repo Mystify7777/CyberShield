@@ -1,8 +1,12 @@
 import http from "http";
 import https from "https";
-import { normalizeTarget } from "./urlUtils.js";
+import {
+  createPinnedLookup,
+  validateTarget
+} from "./urlUtils.js";
 
 const HEADER_TIMEOUT_MS = 7000;
+const MAX_REDIRECTS = 5;
 
 const headerWeights = {
   "content-security-policy": { key: "CSP", impact: -10, label: "Content-Security-Policy" },
@@ -13,40 +17,50 @@ const headerWeights = {
   "permissions-policy": { key: "Permissions-Policy", impact: 0, label: "Permissions-Policy" }
 };
 
-const requestHeaders = async (method, url) => {
-  const { hostname, protocol, port, pathname, search } = normalizeTarget(url);
-  const client = protocol === "http:" ? http : https;
+const requestHeaders = async (method, url, redirectCount = 0) => {
+  const target = await validateTarget(url);
+  const client = target.protocol === "http:" ? http : https;
 
   return await new Promise((resolve, reject) => {
     const request = client.request(
       {
         method,
-        hostname,
-        port,
-        path: `${pathname}${search}`,
+        hostname: target.hostname,
+        port: target.port,
+        path: `${target.pathname}${target.search}`,
+        lookup: createPinnedLookup(target),
         rejectUnauthorized: false,
-        servername: hostname,
+        servername: target.hostname,
         timeout: HEADER_TIMEOUT_MS
       },
-      (response) => {
+      async (response) => {
         const statusCode = response.statusCode ?? 0;
         const location = response.headers.location;
 
         if (statusCode >= 300 && statusCode < 400 && location) {
-          response.resume();
+          response.destroy();
 
-          const nextUrl = new URL(location, url).toString();
-
-          if (nextUrl !== url) {
-            requestHeaders(method, nextUrl).then(resolve).catch(reject);
+          if (redirectCount >= MAX_REDIRECTS) {
+            reject(new Error("Too many redirects"));
             return;
           }
+
+          try {
+            const nextUrl = new URL(location, target.url).toString();
+            const nextTarget = await validateTarget(nextUrl);
+            const finalResponse = await requestHeaders(
+              method,
+              nextTarget.url,
+              redirectCount + 1
+            );
+            resolve(finalResponse);
+          } catch (error) {
+            reject(error);
+          }
+          return;
         }
 
-        if (method !== "HEAD") {
-          response.resume();
-        }
-
+        response.destroy();
         resolve(response);
       }
     );
@@ -122,18 +136,18 @@ const extractHeaderReport = (responseHeaders) => {
 
 export const checkSecurityHeaders = async (rawUrl) => {
   try {
-    const { url } = normalizeTarget(rawUrl);
+    const target = await validateTarget(rawUrl);
 
     let response = null;
 
     try {
-      response = await requestHeaders("HEAD", url);
+      response = await requestHeaders("HEAD", target.url);
     } catch {
       response = null;
     }
 
     if (!response || (response.statusCode ?? response.status) === 405) {
-      response = await requestHeaders("GET", url);
+      response = await requestHeaders("GET", target.url);
     }
 
     const report = extractHeaderReport(response.headers);
@@ -141,7 +155,7 @@ export const checkSecurityHeaders = async (rawUrl) => {
     return {
       ...report,
       statusCode: response.statusCode ?? response.status ?? null,
-      checkedUrl: url,
+      checkedUrl: target.url,
       reason: "success"
     };
   } catch (error) {
