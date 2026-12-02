@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   httpRequest: vi.fn(),
   httpsRequest: vi.fn(),
-  normalizeTarget: vi.fn()
+  validateTarget: vi.fn(),
+  createPinnedLookup: vi.fn()
 }));
 
 vi.mock("http", () => ({
@@ -19,7 +20,8 @@ vi.mock("https", () => ({
 }));
 
 vi.mock("../../src/services/trustscan/urlUtils.js", () => ({
-  normalizeTarget: mocks.normalizeTarget
+  validateTarget: mocks.validateTarget,
+  createPinnedLookup: mocks.createPinnedLookup
 }));
 
 import { checkSecurityHeaders } from "../../src/services/trustscan/headerSignal.js";
@@ -44,34 +46,43 @@ const createRequestHarness = (onEnd) => {
 const buildResponse = ({ statusCode, headers = {} }) => ({
   statusCode,
   headers,
-  resume: vi.fn()
+  resume: vi.fn(),
+  destroy: vi.fn()
 });
 
 describe("checkSecurityHeaders", () => {
   beforeEach(() => {
     vi.clearAllMocks();
 
-    mocks.normalizeTarget.mockImplementation((rawUrl) => {
+    mocks.validateTarget.mockImplementation((rawUrl) => {
+      if (rawUrl.includes("blocked.example")) {
+        throw new Error("Target hostname resolves to a non-public address");
+      }
+
       if (rawUrl.includes("/next")) {
-        return {
+        return Promise.resolve({
           url: "https://example.com/next",
           hostname: "example.com",
           protocol: "https:",
           port: 443,
           pathname: "/next",
-          search: ""
-        };
+          search: "",
+          addresses: [{ address: "93.184.216.34", family: 4 }]
+        });
       }
 
-      return {
+      return Promise.resolve({
         url: "https://example.com/",
         hostname: "example.com",
         protocol: "https:",
         port: 443,
         pathname: "/",
-        search: ""
-      };
+        search: "",
+        addresses: [{ address: "93.184.216.34", family: 4 }]
+      });
     });
+
+    mocks.createPinnedLookup.mockReturnValue(vi.fn());
 
     mocks.httpRequest.mockImplementation(() => {
       throw new Error("http.request should not be called for https targets");
@@ -159,6 +170,51 @@ describe("checkSecurityHeaders", () => {
     expect(result.grade).toBe("Poor");
     expect(result.scoreDelta).toBeLessThan(0);
     expect(result.missing).toEqual(expect.arrayContaining(["CSP", "HSTS", "XFO"]));
+  });
+
+  it("rejects a redirect to a blocked target", async () => {
+    mocks.httpsRequest.mockImplementation((options, callback) => createRequestHarness(() => {
+      callback(buildResponse({
+        statusCode: 302,
+        headers: {
+          location: "https://blocked.example/"
+        }
+      }));
+    }));
+
+    const result = await checkSecurityHeaders("https://example.com");
+
+    expect(result.reason).toBe("network_error");
+    expect(result.error).toBe("Target hostname resolves to a non-public address");
+    expect(mocks.httpsRequest).toHaveBeenCalledTimes(1);
+    expect(mocks.httpsRequest.mock.calls[0][0].method).toBe("HEAD");
+  });
+
+  it("stops redirect chains after the configured limit", async () => {
+    mocks.validateTarget.mockImplementation((rawUrl) => Promise.resolve({
+      url: rawUrl.includes("/redirect") ? rawUrl : "https://example.com/",
+      hostname: "example.com",
+      protocol: "https:",
+      port: 443,
+      pathname: rawUrl.includes("/redirect") ? "/redirect" : "/",
+      search: "",
+      addresses: [{ address: "93.184.216.34", family: 4 }]
+    }));
+
+    mocks.httpsRequest.mockImplementation((options, callback) => createRequestHarness(() => {
+      callback(buildResponse({
+        statusCode: 302,
+        headers: {
+          location: "https://example.com/redirect"
+        }
+      }));
+    }));
+
+    const result = await checkSecurityHeaders("https://example.com/redirect");
+
+    expect(result.reason).toBe("network_error");
+    expect(result.error).toBe("Too many redirects");
+    expect(mocks.httpsRequest).toHaveBeenCalledTimes(6);
   });
 
   it("returns poor result when HEAD and GET both time out", async () => {

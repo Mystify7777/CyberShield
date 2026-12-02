@@ -19,8 +19,15 @@ Define what TrustScan is allowed to do and what it must never do.
 - denial-of-service style traffic generation
 
 ## Enforcement Rules
-- all scans must pass URL and target validation
-- prohibited targets are rejected before execution
+- all scans must pass URL and target validation before execution
+- only HTTP(S) targets are accepted
+- IP literals and DNS results resolving to loopback, private, link-local, multicast, reserved, documentation, shared-address, or other non-public ranges are rejected
+- mixed public/private DNS answers are rejected
+- outbound HTTP and TLS connections use the validated address rather than performing a second unrestricted DNS resolution
+- redirects are revalidated against the same target policy at every hop and are limited to 5 redirects
+- outbound header checks have a 7-second timeout and discard response bodies after headers are received
+- reputation lookups have a 5-second abort timeout
+- user-facing target-policy failures do not expose internal destination details
 - rate limits are enforced per user and IP
 - policy violations are logged for admin review
 

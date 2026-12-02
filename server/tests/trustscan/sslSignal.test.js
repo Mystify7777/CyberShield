@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   connect: vi.fn(),
-  normalizeTarget: vi.fn()
+  validateTarget: vi.fn(),
+  createPinnedLookup: vi.fn()
 }));
 
 vi.mock("tls", () => ({
@@ -12,7 +13,8 @@ vi.mock("tls", () => ({
 }));
 
 vi.mock("../../src/services/trustscan/urlUtils.js", () => ({
-  normalizeTarget: mocks.normalizeTarget
+  validateTarget: mocks.validateTarget,
+  createPinnedLookup: mocks.createPinnedLookup
 }));
 
 import { runSslTlsCheck } from "../../src/services/trustscan/sslSignal.js";
@@ -48,10 +50,16 @@ const createSocket = ({
 describe("runSslTlsCheck", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.normalizeTarget.mockReturnValue({
+    mocks.validateTarget.mockResolvedValue({
+      url: "https://example.com/",
       hostname: "example.com",
-      port: 443
+      port: 443,
+      protocol: "https:",
+      pathname: "/",
+      search: "",
+      addresses: [{ address: "93.184.216.34", family: 4 }]
     });
+    mocks.createPinnedLookup.mockReturnValue(vi.fn());
   });
 
   it("returns valid result for valid certificate", async () => {

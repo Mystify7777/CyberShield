@@ -1,8 +1,12 @@
 import http from "http";
 import https from "https";
-import { normalizeTarget } from "./urlUtils.js";
+import {
+  createPinnedLookup,
+  validateTarget
+} from "./urlUtils.js";
 
 const HEADER_TIMEOUT_MS = 7000;
+const MAX_REDIRECTS = 5;
 
 const headerWeights = {
   "content-security-policy": { key: "CSP", impact: -10, label: "Content-Security-Policy" },
@@ -13,40 +17,57 @@ const headerWeights = {
   "permissions-policy": { key: "Permissions-Policy", impact: 0, label: "Permissions-Policy" }
 };
 
-const requestHeaders = async (method, url) => {
-  const { hostname, protocol, port, pathname, search } = normalizeTarget(url);
-  const client = protocol === "http:" ? http : https;
+const requestHeaders = async (method, target, redirectCount = 0) => {
+  const client = target.protocol === "http:" ? http : https;
 
   return await new Promise((resolve, reject) => {
     const request = client.request(
       {
         method,
-        hostname,
-        port,
-        path: `${pathname}${search}`,
+        hostname: target.hostname,
+        port: target.port,
+        path: `${target.pathname}${target.search}`,
+        lookup: createPinnedLookup(target),
         rejectUnauthorized: false,
-        servername: hostname,
+        servername: target.hostname,
         timeout: HEADER_TIMEOUT_MS
       },
-      (response) => {
+      async (response) => {
         const statusCode = response.statusCode ?? 0;
         const location = response.headers.location;
 
         if (statusCode >= 300 && statusCode < 400 && location) {
-          response.resume();
+          response.destroy();
 
-          const nextUrl = new URL(location, url).toString();
-
-          if (nextUrl !== url) {
-            requestHeaders(method, nextUrl).then(resolve).catch(reject);
+          if (redirectCount >= MAX_REDIRECTS) {
+            const error = new Error("Too many redirects");
+            error.code = "ERR_TOO_MANY_REDIRECTS";
+            reject(error);
             return;
           }
+
+          try {
+            const nextUrl = new URL(location, target.url).toString();
+            let nextTarget;
+            try {
+              nextTarget = await validateTarget(nextUrl);
+            } catch (error) {
+              error.code = "ERR_UNSAFE_TARGET";
+              throw error;
+            }
+            const finalResponse = await requestHeaders(
+              method,
+              nextTarget,
+              redirectCount + 1
+            );
+            resolve(finalResponse);
+          } catch (error) {
+            reject(error);
+          }
+          return;
         }
 
-        if (method !== "HEAD") {
-          response.resume();
-        }
-
+        response.destroy();
         resolve(response);
       }
     );
@@ -122,18 +143,28 @@ const extractHeaderReport = (responseHeaders) => {
 
 export const checkSecurityHeaders = async (rawUrl) => {
   try {
-    const { url } = normalizeTarget(rawUrl);
+    const target = await validateTarget(rawUrl);
 
-    let response = null;
+    let response;
 
     try {
-      response = await requestHeaders("HEAD", url);
-    } catch {
+      response = await requestHeaders("HEAD", target);
+    } catch (error) {
+      // A failed HEAD request must not trigger a second network path when the
+      // failure is a redirect-validation or redirect-limit rejection. Doing
+      // so would replay the rejected redirect chain with GET.
+      if (
+        error?.code === "ERR_UNSAFE_TARGET" ||
+        error?.code === "ERR_TOO_MANY_REDIRECTS"
+      ) {
+        throw error;
+      }
+
       response = null;
     }
 
     if (!response || (response.statusCode ?? response.status) === 405) {
-      response = await requestHeaders("GET", url);
+      response = await requestHeaders("GET", target);
     }
 
     const report = extractHeaderReport(response.headers);
@@ -141,7 +172,7 @@ export const checkSecurityHeaders = async (rawUrl) => {
     return {
       ...report,
       statusCode: response.statusCode ?? response.status ?? null,
-      checkedUrl: url,
+      checkedUrl: target.url,
       reason: "success"
     };
   } catch (error) {
