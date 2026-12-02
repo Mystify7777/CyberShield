@@ -127,12 +127,45 @@ describe("TrustScan Routes", () => {
 
   describe("GET /api/trustscan/report/:id/public", () => {
     it("returns a public report without auth", async () => {
-      mocks.reportFindById.mockResolvedValue({
-        toObject: vi.fn(() => ({
-          _id: "report_public",
-          score: 90,
-          verdict: "SAFE"
-        }))
+      mocks.reportFindOne.mockReturnValue({
+        lean: vi.fn().mockResolvedValue({
+          url: "https://example.com/",
+        normalizedDomain: "example.com",
+        score: 90,
+        verdict: "SAFE",
+        confidence: "High",
+        userId: userId,
+        jobId: "job_internal",
+        isPublic: true,
+        summary: "Safe report",
+        factors: [
+          {
+            key: "ssl",
+            label: "Transport Security",
+            impact: 15,
+            status: "pass",
+            reason: "success",
+            detail: "TLS ok",
+            internalOnly: "must not leak"
+          }
+        ],
+        scanDurationMs: 120,
+        scanEvidence: [
+          {
+            key: "ssl",
+            label: "TLS handshake",
+            message: "TLS handshake passed",
+            reason: "success",
+            status: "success",
+            durationMs: 20,
+            occurredAt: "2026-04-23T12:00:00.000Z"
+          }
+        ],
+        scanMetadata: {
+          ssl: { reason: "success" }
+        },
+        createdAt: "2026-04-23T12:00:00.000Z"
+        })
       });
 
       const res = await request(app).get("/api/trustscan/report/report_public/public");
@@ -140,20 +173,100 @@ describe("TrustScan Routes", () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data.report).toMatchObject({
-        _id: "report_public",
+        url: "https://example.com/",
+        normalizedDomain: "example.com",
         score: 90,
-        verdict: "SAFE"
+        verdict: "SAFE",
+        confidence: "High",
+        summary: "Safe report",
+        scanDurationMs: 120,
+        createdAt: "2026-04-23T12:00:00.000Z"
+      });
+      expect(res.body.data.report).not.toHaveProperty("userId");
+      expect(res.body.data.report).not.toHaveProperty("jobId");
+      expect(res.body.data.report).not.toHaveProperty("isPublic");
+      expect(res.body.data.report).not.toHaveProperty("scanMetadata");
+      expect(res.body.data.report.factors[0]).toEqual({
+        key: "ssl",
+        label: "Transport Security",
+        impact: 15,
+        status: "pass",
+        reason: "success",
+        detail: "TLS ok"
+      });
+      expect(res.body.data.report.factors[0]).not.toHaveProperty("internalOnly");
+      expect(res.body.data.report.scanEvidence[0]).toEqual({
+        key: "ssl",
+        label: "TLS handshake",
+        message: "TLS handshake passed",
+        reason: "success",
+        status: "success",
+        durationMs: 20,
+        occurredAt: "2026-04-23T12:00:00.000Z"
       });
     });
 
-    it("returns 404 when the public report does not exist", async () => {
-      mocks.reportFindById.mockResolvedValue(null);
+    it("returns 404 when the public report does not exist or is private", async () => {
+      mocks.reportFindOne.mockReturnValue({
+        lean: vi.fn().mockResolvedValue(null)
+      });
 
-      const res = await request(app).get("/api/trustscan/report/missing-report/public");
+      const res = await request(app).get("/api/trustscan/report/private-report/public");
 
       expect(res.status).toBe(404);
       expect(res.body.success).toBe(false);
       expect(res.body.message).toBe("Report not found");
+    });
+
+    it("requires auth to change public visibility", async () => {
+      const res = await request(app)
+        .patch("/api/trustscan/report/report_public/public")
+        .send({ isPublic: true });
+
+      expect(res.status).toBe(401);
+    });
+
+    it("publishes and revokes a report for its owner", async () => {
+      const report = {
+        userId,
+        isPublic: true,
+        save: vi.fn().mockResolvedValue(true)
+      };
+      mocks.reportFindOne.mockResolvedValue(report);
+
+      const publishResponse = await request(app)
+        .patch("/api/trustscan/report/report_public/public")
+        .set(authHeader())
+        .send({ isPublic: true });
+
+      expect(publishResponse.status).toBe(200);
+      expect(publishResponse.body.data).toEqual({ isPublic: true });
+      expect(report.isPublic).toBe(true);
+      expect(report.save).toHaveBeenCalledTimes(1);
+      expect(mocks.reportFindOne).toHaveBeenCalledWith({
+        _id: "report_public",
+        userId
+      });
+
+      const revokeResponse = await request(app)
+        .patch("/api/trustscan/report/report_public/public")
+        .set(authHeader())
+        .send({ isPublic: false });
+
+      expect(revokeResponse.status).toBe(200);
+      expect(revokeResponse.body.data).toEqual({ isPublic: false });
+      expect(report.isPublic).toBe(false);
+    });
+
+    it("rejects invalid public visibility values", async () => {
+      const res = await request(app)
+        .patch("/api/trustscan/report/report_public/public")
+        .set(authHeader())
+        .send({ isPublic: "true" });
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toBe("isPublic must be a boolean");
+      expect(mocks.reportFindOne).not.toHaveBeenCalled();
     });
   });
 

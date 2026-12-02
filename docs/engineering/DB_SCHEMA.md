@@ -112,6 +112,7 @@ Purpose: persisted TrustScan findings and scorecards.
 Fields:
 - jobId reference
 - userId reference
+- isPublic (boolean, default true)
 - url
 - normalizedDomain
 - score
@@ -126,6 +127,7 @@ Indexes/constraints:
 - jobId index
 - userId index
 - normalizedDomain index
+- isPublic index
 
 ## trustscan_watchlists (future)
 Purpose: track high-risk domains or patterns for monitoring.

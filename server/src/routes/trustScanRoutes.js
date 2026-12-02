@@ -5,7 +5,8 @@ import {
   createTrustScan,
   getTrustScanById,
   getTrustScanHistory,
-  getPublicTrustScanReport
+  getPublicTrustScanReport,
+  setTrustScanReportPublic
 } from "../controllers/trustScanController.js";
 
 const router = express.Router();
@@ -26,6 +27,7 @@ router.post(
 
 // Public readonly endpoint (no auth required) - must come before /:id
 router.get("/report/:id/public", getPublicTrustScanReport);
+router.patch("/report/:id/public", protect, setTrustScanReportPublic);
 
 router.get("/history", protect, getTrustScanHistory);
 router.get("/:id", protect, getTrustScanById);

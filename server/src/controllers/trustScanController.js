@@ -295,6 +295,47 @@ const countRecentTrustScans = async (userId, sinceDate) => {
   return 0;
 };
 
+const PUBLIC_TRUSTSCAN_FACTOR_FIELDS = [
+  "key",
+  "label",
+  "impact",
+  "status",
+  "reason",
+  "detail"
+];
+
+const toPublicTrustScanFactor = (factor) =>
+  Object.fromEntries(
+    PUBLIC_TRUSTSCAN_FACTOR_FIELDS
+      .filter((field) => factor?.[field] !== undefined)
+      .map((field) => [field, factor[field]])
+  );
+
+const toPublicTrustScanReport = (report) => ({
+  url: report.url,
+  normalizedDomain: report.normalizedDomain,
+  score: report.score,
+  verdict: report.verdict,
+  confidence: report.confidence,
+  factors: Array.isArray(report.factors)
+    ? report.factors.map(toPublicTrustScanFactor)
+    : [],
+  summary: report.summary,
+  scanDurationMs: report.scanDurationMs,
+  scanEvidence: Array.isArray(report.scanEvidence)
+    ? report.scanEvidence.map((event) => ({
+        key: event.key,
+        label: event.label,
+        message: event.message,
+        reason: event.reason,
+        status: event.status,
+        durationMs: event.durationMs,
+        occurredAt: event.occurredAt
+      }))
+    : [],
+  createdAt: report.createdAt
+});
+
 const getTrustScanValidationMessage = (errors) => {
   const messages = errors.map((error) => error.msg);
 
@@ -432,14 +473,39 @@ export const getTrustScanHistory = asyncHandler(async (req, res) => {
   });
 });
 
+export const setTrustScanReportPublic = asyncHandler(async (req, res) => {
+  if (typeof req.body?.isPublic !== "boolean") {
+    return sendError(res, 400, "isPublic must be a boolean");
+  }
+
+  const report = await TrustScanReport.findOne({
+    _id: req.params.id,
+    userId: req.user._id
+  });
+
+  if (!report) {
+    return sendError(res, 404, "Report not found");
+  }
+
+  report.isPublic = req.body.isPublic;
+  await report.save();
+
+  return sendSuccess(res, {
+    isPublic: report.isPublic
+  });
+});
+
 export const getPublicTrustScanReport = asyncHandler(async (req, res) => {
-  const report = await TrustScanReport.findById(req.params.id);
+  const report = await TrustScanReport.findOne({
+    _id: req.params.id,
+    isPublic: true
+  }).lean();
 
   if (!report) {
     return sendError(res, 404, "Report not found");
   }
 
   return sendSuccess(res, {
-    report: report.toObject()
+    report: toPublicTrustScanReport(report)
   });
 });
