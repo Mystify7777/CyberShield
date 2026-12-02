@@ -16,7 +16,8 @@ const IPV4_SPECIAL_RANGES = [
   [0xc0000220, 27], // IETF protocol assignments
   [0xc0000260, 26], // IETF protocol assignments
   [0xc00002e0, 28], // IETF protocol assignments
-  [0xc0000800, 24], // private
+  [0xc0000800, 24], // IETF protocol assignments
+  [0xc0a80000, 16], // private
   [0xc0120000, 24], // deprecated 6to4 anycast
   [0xc6120000, 15], // benchmark
   [0xc6336400, 24], // TEST-NET-2
@@ -28,9 +29,9 @@ const IPV4_SPECIAL_RANGES = [
 const IPV6_SPECIAL_RANGES = [
   ["00000000000000000000000000000000", 128], // unspecified
   ["00000000000000000000000000000001", 128], // loopback
-  ["fc00000000000000000000000000000000", 7], // unique local
-  ["fe80000000000000000000000000000000", 10], // link-local
-  ["ff00000000000000000000000000000000", 8], // multicast
+  ["fc000000000000000000000000000000", 7], // unique local
+  ["fe800000000000000000000000000000", 10], // link-local
+  ["ff000000000000000000000000000000", 8], // multicast
   ["20010db8000000000000000000000000", 32], // documentation
   ["20010002000000000000000000000000", 48], // benchmarking
   ["20010010000000000000000000000000", 28] // ORCHID
@@ -166,8 +167,8 @@ export const normalizeTarget = (rawUrl) => {
   }
 
   const trimmedUrl = rawUrl.trim();
-  const hasProtocol = /^https?:\/\//i.test(trimmedUrl);
-  const parsed = new URL(hasProtocol ? trimmedUrl : `https://${trimmedUrl}`);
+  const hasExplicitProtocol = /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmedUrl);
+  const parsed = new URL(hasExplicitProtocol ? trimmedUrl : `https://${trimmedUrl}`);
 
   if (!["http:", "https:"].includes(parsed.protocol)) {
     throw new Error("Only http and https URLs are supported");
