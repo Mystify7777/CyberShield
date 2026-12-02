@@ -5,7 +5,10 @@ export const METRIC_KEYS = {
   AI_SCANS_RUN: "aiScansRun",
   THREATS_FLAGGED: "threatsFlagged",
   ARTICLE_VIEWS: "articleViews",
-  MODERATION_ACTIONS: "moderationActions"
+  MODERATION_ACTIONS: "moderationActions",
+  CLIENT_ERRORS_ACCEPTED: "clientErrorsAccepted",
+  CLIENT_ERRORS_RATE_LIMITED: "clientErrorsRateLimited",
+  CLIENT_ERRORS_FAILED: "clientErrorsFailed"
 };
 
 export const incrementMetric = async (key, delta = 1) => {

@@ -1,5 +1,4 @@
-import axios from "axios";
-import { getApiBaseUrl } from "./runtimeConfig";
+import API from "../services/api";
 
 const ERROR_CONTEXT_KEY = "cybershield_error_context";
 
@@ -30,16 +29,14 @@ export const clearErrorContext = () => {
 
 export const sendErrorReport = async () => {
   const context = getErrorContext();
+
   if (!context?.message) {
     throw new Error("No error context available");
   }
 
-  const user = JSON.parse(localStorage.getItem("user") || "null");
-
-  await axios.post(`${getApiBaseUrl()}/system/client-errors`, {
+  await API.post("/system/client-errors", {
     ...context,
-    userAgent: navigator.userAgent,
-    userId: user?._id
+    userAgent: navigator.userAgent
   });
 
   clearErrorContext();

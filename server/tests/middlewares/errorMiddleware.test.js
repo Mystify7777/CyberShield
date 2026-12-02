@@ -1,5 +1,5 @@
 import multer from "multer";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { logErrorMock } = vi.hoisted(() => ({
   logErrorMock: vi.fn()
@@ -21,6 +21,9 @@ const createResponse = () => {
 };
 
 describe("errorHandler", () => {
+  beforeEach(() => {
+    logErrorMock.mockClear();
+  });
   it("masks unexpected 5xx details and logs only safe metadata", () => {
     const req = { method: "GET", originalUrl: "/api/test" };
     const res = createResponse();
@@ -61,6 +64,24 @@ describe("errorHandler", () => {
     });
   });
 
+  it("returns a stable safe response for oversized JSON bodies", () => {
+    const res = createResponse();
+
+    errorHandler({
+      status: 413,
+      type: "entity.too.large",
+      message: "request entity too large"
+    }, { method: "POST", originalUrl: "/api/system/client-errors" }, res, vi.fn());
+
+    expect(res.status).toHaveBeenCalledWith(413);
+    expect(res.json).toHaveBeenCalledWith({
+      success: false,
+      message: "Request body too large",
+      code: "PAYLOAD_TOO_LARGE"
+    });
+    expect(logErrorMock).not.toHaveBeenCalled();
+  });
+
   it("maps a real Multer file-size error to HTTP 413", () => {
     const res = createResponse();
     const err = new multer.MulterError("LIMIT_FILE_SIZE");
@@ -76,28 +97,25 @@ describe("errorHandler", () => {
       message: expect.stringMatching(/^File too large\. Maximum allowed size is \d+MB\.$/),
       code: "FILE_TOO_LARGE"
     });
-    expect(logErrorMock).toHaveBeenCalledWith("HTTP", "Unhandled request error", {
-      method: "GET",
-      path: "/api/test",
-      errorName: "Error"
-    });
+    expect(logErrorMock).not.toHaveBeenCalled();
   });
 
   it("preserves known safe upload errors", () => {
     const res = createResponse();
 
     errorHandler({
-      status: 413,
+      statusCode: 400,
       code: "INVALID_FILE_TYPE",
       message: "Internal parser details"
     }, { method: "POST", originalUrl: "/api/upload" }, res, vi.fn());
 
-    expect(res.status).toHaveBeenCalledWith(413);
+    expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith({
       success: false,
       message: "Invalid file type",
       code: "INVALID_FILE_TYPE"
     });
+    expect(logErrorMock).not.toHaveBeenCalled();
   });
 
   it("uses 500 rather than Express's default status for unknown errors", () => {
