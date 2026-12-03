@@ -9,6 +9,12 @@ import {
   runSslTlsCheck
 } from "../services/trustScanSignals.js";
 import { MOCK_SCAN_DURATION_MS } from "../services/trustscan/constants.js";
+import {
+  AsyncSemaphore,
+  createChildAbortController,
+  TRUSTSCAN_MAX_CONCURRENT_SCANS,
+  TRUSTSCAN_SCAN_TIMEOUT_MS
+} from "../services/trustscan/networkUtils.js";
 import { getTrustScanConfidence } from "../services/trustscan/confidenceService.js";
 import {
   buildDomainFactor,
@@ -24,6 +30,7 @@ import { normalizeTarget, validateTarget } from "../services/trustscan/urlUtils.
 
 const TRUSTSCAN_CACHE_TTL_MS = 10 * 60 * 1000;
 const trustScanReportCache = new Map();
+const trustScanExecutionSemaphore = new AsyncSemaphore(TRUSTSCAN_MAX_CONCURRENT_SCANS);
 
 const getTrustScanCacheKey = (url) => url.toLowerCase();
 
@@ -99,6 +106,8 @@ const buildEvidenceEvent = ({ key, label, result, startedAtMs, endedAtMs }) => {
       message = "Reputation lookup returned an API error";
     } else if (result.reason === "network_error") {
       message = "Reputation lookup encountered a network error";
+    } else if (result.reason === "timeout") {
+      message = "Reputation lookup timed out";
     } else if (result.listed) {
       message = "Reputation flagged by public feeds";
     } else {
@@ -177,52 +186,62 @@ const getSafeReputationResult = (result, url) => ({
 
 const buildMockReportPayload = async (job) => {
   const scanStartTime = Date.now();
+  const { controller, cleanup } = createChildAbortController(null, TRUSTSCAN_SCAN_TIMEOUT_MS);
+  let releaseScanSlot;
 
-  const [sslResult, headersResult, domainResult, reputationResult] = await Promise.all([
-    runTimedSignal("ssl", "TLS handshake", () => runSslTlsCheck(job.url), scanStartTime),
-    runTimedSignal("headers", "Headers analyzed", () => checkSecurityHeaders(job.url), scanStartTime),
-    runTimedSignal("dns", "DNS resolved", () => checkDomainSignals(job.url), scanStartTime),
-    runTimedSignal("reputation", "Reputation source", () => checkReputationSignals(job.url), scanStartTime)
-  ]);
+  try {
+    releaseScanSlot = await trustScanExecutionSemaphore.acquire(controller.signal);
 
-  const ssl = getSafeSslResult(sslResult?.result);
-  const headers = getSafeHeadersResult(headersResult?.result);
-  const domain = getSafeDomainResult(domainResult?.result);
-  const reputation = getSafeReputationResult(reputationResult?.result, job.url);
-  const scanEvidence = [sslResult.evidence, headersResult.evidence, domainResult.evidence, reputationResult.evidence]
-    .sort((left, right) => new Date(left.occurredAt).getTime() - new Date(right.occurredAt).getTime());
+    const [sslResult, headersResult, domainResult, reputationResult] = await Promise.all([
+      runTimedSignal("ssl", "TLS handshake", () => runSslTlsCheck(job.url, controller.signal), scanStartTime),
+      runTimedSignal("headers", "Headers analyzed", () => checkSecurityHeaders(job.url, controller.signal), scanStartTime),
+      runTimedSignal("dns", "DNS resolved", () => checkDomainSignals(job.url, controller.signal), scanStartTime),
+      runTimedSignal("reputation", "Reputation source", () => checkReputationSignals(job.url, controller.signal), scanStartTime)
+    ]);
 
-  const scanEndTime = Date.now();
-  const scanDurationMs = scanEndTime - scanStartTime;
+    const ssl = getSafeSslResult(sslResult?.result);
+    const headers = getSafeHeadersResult(headersResult?.result);
+    const domain = getSafeDomainResult(domainResult?.result);
+    const reputation = getSafeReputationResult(reputationResult?.result, job.url);
+    const scanEvidence = [sslResult.evidence, headersResult.evidence, domainResult.evidence, reputationResult.evidence]
+      .sort((left, right) => new Date(left.occurredAt).getTime() - new Date(right.occurredAt).getTime());
 
-  const factors = [
-    buildSslFactor(ssl),
-    buildHeadersFactor(headers),
-    buildDomainFactor(domain),
-    buildReputationFactor(reputation),
-    ...createPlaceholderFactors()
-  ];
-  const { score, verdict } = calculateScoreAndVerdict(factors);
+    const scanEndTime = Date.now();
+    const scanDurationMs = scanEndTime - scanStartTime;
 
-  return {
-    jobId: job._id,
-    userId: job.userId,
-    url: job.url,
-    normalizedDomain: job.normalizedDomain,
-    score,
-    verdict,
-    confidence: getTrustScanConfidence({ ssl, headers, domain, reputation }),
-    factors,
-    summary: buildTrustScanSummary({ ssl, headers, domain, reputation }),
-    scanDurationMs,
-    scanEvidence,
-    scanMetadata: {
-      ssl: { reason: ssl?.reason || "success" },
-      headers: { reason: headers?.reason || "success" },
-      domain: { reason: domain?.reason || "success" },
-      reputation: { reason: reputation?.reason || "success" }
-    }
-  };
+    const factors = [
+      buildSslFactor(ssl),
+      buildHeadersFactor(headers),
+      buildDomainFactor(domain),
+      buildReputationFactor(reputation),
+      ...createPlaceholderFactors()
+    ];
+    const { score, verdict } = calculateScoreAndVerdict(factors);
+
+    return {
+      jobId: job._id,
+      userId: job.userId,
+      url: job.url,
+      normalizedDomain: job.normalizedDomain,
+      score,
+      verdict,
+      confidence: getTrustScanConfidence({ ssl, headers, domain, reputation }),
+      factors,
+      summary: buildTrustScanSummary({ ssl, headers, domain, reputation }),
+      scanDurationMs,
+      scanEvidence,
+      scanMetadata: {
+        ssl: { reason: ssl?.reason || "success" },
+        headers: { reason: headers?.reason || "success" },
+        domain: { reason: domain?.reason || "success" },
+        reputation: { reason: reputation?.reason || "success" }
+      }
+    };
+  } finally {
+    controller.abort();
+    cleanup();
+    releaseScanSlot?.();
+  }
 };
 
 const maybeAdvanceJobState = async (job) => {

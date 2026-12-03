@@ -1,86 +1,116 @@
 import tls from "tls";
-import {
-  createPinnedLookup,
-  validateTarget
-} from "./urlUtils.js";
+import { withOutboundSlot, withTimeout } from "./networkUtils.js";
+import { createPinnedLookup, validateTarget } from "./urlUtils.js";
 
 const SSL_TIMEOUT_MS = 6000;
 
-export const runSslTlsCheck = async (rawUrl) => {
+export const runSslTlsCheck = async (rawUrl, signal) => {
   try {
-    const target = await validateTarget(rawUrl);
+    const target = await withTimeout(validateTarget(rawUrl), SSL_TIMEOUT_MS, signal);
 
-    return await new Promise((resolve) => {
-      const socket = tls.connect(
-        {
-          host: target.hostname,
-          port: target.port,
-          lookup: createPinnedLookup(target),
-          servername: target.hostname,
-          rejectUnauthorized: false
-        },
-        () => {
-          const cert = socket.getPeerCertificate();
+    return await withOutboundSlot(
+      () => new Promise((resolve) => {
+        let settled = false;
 
-          if (!cert || Object.keys(cert).length === 0) {
-            socket.end();
-            resolve({
-              valid: false,
-              issuer: "Unknown",
-              expiresAt: null,
-              daysRemaining: null,
-              error: "No certificate returned",
-              reason: "network_error"
+        const finish = (result) => {
+          if (settled) return;
+          settled = true;
+          signal?.removeEventListener("abort", abortSocket);
+          resolve(result);
+        };
+
+        const socket = tls.connect(
+          {
+            host: target.hostname,
+            port: target.port,
+            lookup: createPinnedLookup(target),
+            servername: target.hostname,
+            rejectUnauthorized: false
+          },
+          () => {
+            const cert = socket.getPeerCertificate();
+
+            if (!cert || Object.keys(cert).length === 0) {
+              socket.end();
+              finish({
+                valid: false,
+                issuer: "Unknown",
+                expiresAt: null,
+                daysRemaining: null,
+                error: "No certificate returned",
+                reason: "network_error"
+              });
+              return;
+            }
+
+            const expiresAt = cert.valid_to ? new Date(cert.valid_to) : null;
+            const daysRemaining = expiresAt
+              ? Math.floor((expiresAt.getTime() - Date.now()) / (1000 * 60 * 60 * 24))
+              : null;
+
+            const validByDate = typeof daysRemaining === "number" ? daysRemaining >= 0 : false;
+            const hasAuthorizationError = Boolean(socket.authorizationError);
+            const hasTrustedChain = Boolean(socket.authorized) && !hasAuthorizationError;
+
+            finish({
+              valid: hasTrustedChain && validByDate,
+              issuer: cert.issuer?.CN || cert.issuer?.O || "Unknown",
+              expiresAt: expiresAt ? expiresAt.toISOString() : null,
+              daysRemaining,
+              error: socket.authorizationError || null,
+              reason: "success"
             });
-            return;
+
+            socket.end();
           }
+        );
 
-          const expiresAt = cert.valid_to ? new Date(cert.valid_to) : null;
-          const daysRemaining = expiresAt
-            ? Math.floor((expiresAt.getTime() - Date.now()) / (1000 * 60 * 60 * 24))
-            : null;
-
-          const validByDate = typeof daysRemaining === "number" ? daysRemaining >= 0 : false;
-          const hasAuthorizationError = Boolean(socket.authorizationError);
-          const hasTrustedChain = Boolean(socket.authorized) && !hasAuthorizationError;
-          const valid = hasTrustedChain && validByDate;
-
-          resolve({
-            valid,
-            issuer: cert.issuer?.CN || cert.issuer?.O || "Unknown",
-            expiresAt: expiresAt ? expiresAt.toISOString() : null,
-            daysRemaining,
-            error: socket.authorizationError || null,
-            reason: "success"
+        const abortSocket = () => {
+          socket.destroy(signal?.reason instanceof Error
+            ? signal.reason
+            : new Error("TLS check aborted"));
+          finish({
+            valid: false,
+            issuer: "Unknown",
+            expiresAt: null,
+            daysRemaining: null,
+            error: "TLS check aborted",
+            reason: "timeout"
           });
+        };
 
-          socket.end();
+        if (signal?.aborted) {
+          abortSocket();
+          return;
         }
-      );
 
-      socket.setTimeout(SSL_TIMEOUT_MS, () => {
-        socket.destroy();
-        resolve({
-          valid: false,
-          issuer: "Unknown",
-          expiresAt: null,
-          daysRemaining: null,
-          error: "TLS handshake timed out",
-          reason: "network_error"
-        });
-      });
+        signal?.addEventListener("abort", abortSocket, { once: true });
 
-      socket.on("error", (error) => {
-        resolve({
-          valid: false,
-          issuer: "Unknown",
-          expiresAt: null,
-          daysRemaining: null,
-          error: error.message || "TLS handshake failed",
-          reason: "network_error"
+        socket.setTimeout(SSL_TIMEOUT_MS, () => {
+          socket.destroy();
+          finish({
+            valid: false,
+            issuer: "Unknown",
+            expiresAt: null,
+            daysRemaining: null,
+            error: "TLS handshake timed out",
+            reason: "timeout"
+          });
         });
-      });
-    });
+
+        socket.on("error", (error) => {
+          finish({
+            valid: false,
+            issuer: "Unknown",
+            expiresAt: null,
+            daysRemaining: null,
+            error: error.message || "TLS handshake failed",
+            reason: "network_error"
+          });
+        });
+      }),
+      signal
+    );
   } catch (error) {
     return {
       valid: false,
@@ -88,7 +118,9 @@ export const runSslTlsCheck = async (rawUrl) => {
       expiresAt: null,
       daysRemaining: null,
       error: error.message || "Invalid target",
-      reason: "network_error"
+      reason: error?.code === "ERR_TRUSTSCAN_ABORTED" || error?.name === "AbortError"
+        ? "timeout"
+        : "network_error"
     };
   }
 };

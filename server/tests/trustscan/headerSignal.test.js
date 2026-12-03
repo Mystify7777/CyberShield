@@ -89,6 +89,21 @@ describe("checkSecurityHeaders", () => {
     });
   });
 
+  it("does not wait for target validation after the aggregate scan signal aborts", async () => {
+    const controller = new AbortController();
+
+    mocks.validateTarget.mockImplementation(() => new Promise(() => {}));
+
+    const promise = checkSecurityHeaders("https://example.com", controller.signal);
+    setTimeout(() => controller.abort(), 10);
+
+    const result = await promise;
+
+    expect(result.reason).toBe("timeout");
+    expect(result.error).toMatch(/aborted/i);
+    expect(mocks.httpsRequest).not.toHaveBeenCalled();
+  });
+
   it("returns strong result when HEAD provides key headers", async () => {
     mocks.httpsRequest.mockImplementation((options, callback) => createRequestHarness(() => {
       callback(buildResponse({
@@ -215,6 +230,25 @@ describe("checkSecurityHeaders", () => {
     expect(result.reason).toBe("network_error");
     expect(result.error).toBe("Too many redirects");
     expect(mocks.httpsRequest).toHaveBeenCalledTimes(6);
+  });
+
+  it("destroys a response after headers so a stalled body cannot retain the outbound slot", async () => {
+    const response = buildResponse({
+      statusCode: 200,
+      headers: {
+        "content-security-policy": "default-src 'self'"
+      }
+    });
+
+    mocks.httpsRequest.mockImplementation((options, callback) => createRequestHarness(() => {
+      callback(response);
+    }));
+
+    const result = await checkSecurityHeaders("https://example.com");
+
+    expect(result.reason).toBe("success");
+    expect(result.statusCode).toBe(200);
+    expect(response.destroy).toHaveBeenCalledTimes(1);
   });
 
   it("returns poor result when HEAD and GET both time out", async () => {

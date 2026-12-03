@@ -34,6 +34,12 @@
 - EMAIL_MOCK
 - DEBUG_REQUEST_LOGS
 - rate limit tuning variables
+- TRUSTSCAN_SCAN_TIMEOUT_MS (default 12000)
+- TRUSTSCAN_MAX_CONCURRENT_SCANS (default 2)
+- TRUSTSCAN_MAX_OUTBOUND_CONCURRENCY (default 8)
+- TRUSTSCAN_MAX_RESPONSE_BYTES (default 262144)
+
+TrustScan bounds are process-local. If the backend is horizontally scaled, these settings limit each instance independently rather than the fleet as a whole.
 
 ### AI Service (Render)
 - PORT
@@ -55,6 +61,7 @@
 - authenticated report listing works (/api/reports/me)
 - rate-limit behavior verified for protected endpoints
 - logs are readable and do not expose secrets
+- TrustScan timeout/concurrency defaults are present or intentionally overridden
 
 ## Rollback Strategy
 - keep last known good deployment for frontend and backend

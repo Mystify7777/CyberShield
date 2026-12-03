@@ -1,6 +1,10 @@
 import http from "http";
 import https from "https";
 import {
+  withOutboundSlot,
+  withTimeout
+} from "./networkUtils.js";
+import {
   createPinnedLookup,
   validateTarget
 } from "./urlUtils.js";
@@ -17,68 +21,96 @@ const headerWeights = {
   "permissions-policy": { key: "Permissions-Policy", impact: 0, label: "Permissions-Policy" }
 };
 
-const requestHeaders = async (method, target, redirectCount = 0) => {
+const requestHeaders = async (method, target, redirectCount = 0, signal) => {
   const client = target.protocol === "http:" ? http : https;
 
-  return await new Promise((resolve, reject) => {
-    const request = client.request(
-      {
-        method,
-        hostname: target.hostname,
-        port: target.port,
-        path: `${target.pathname}${target.search}`,
-        lookup: createPinnedLookup(target),
-        rejectUnauthorized: false,
-        servername: target.hostname,
-        timeout: HEADER_TIMEOUT_MS
-      },
-      async (response) => {
-        const statusCode = response.statusCode ?? 0;
-        const location = response.headers.location;
+  const response = await withOutboundSlot(
+    () => new Promise((resolve, reject) => {
+      let settled = false;
+      let abortRequest;
 
-        if (statusCode >= 300 && statusCode < 400 && location) {
+      const finish = (callback, value) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener("abort", abortRequest);
+        callback(value);
+      };
+
+      const request = client.request(
+        {
+          method,
+          hostname: target.hostname,
+          port: target.port,
+          path: `${target.pathname}${target.search}`,
+          lookup: createPinnedLookup(target),
+          rejectUnauthorized: false,
+          servername: target.hostname,
+          timeout: HEADER_TIMEOUT_MS
+        },
+        (response) => {
+          const statusCode = response.statusCode ?? 0;
+          const location = response.headers.location;
+
+          // TrustScan only needs response headers. Destroy the response as soon
+          // as they are captured so the outbound permit never covers an
+          // unbounded response body.
           response.destroy();
 
-          if (redirectCount >= MAX_REDIRECTS) {
-            const error = new Error("Too many redirects");
-            error.code = "ERR_TOO_MANY_REDIRECTS";
-            reject(error);
-            return;
-          }
-
-          try {
-            const nextUrl = new URL(location, target.url).toString();
-            let nextTarget;
-            try {
-              nextTarget = await validateTarget(nextUrl);
-            } catch (error) {
-              error.code = "ERR_UNSAFE_TARGET";
-              throw error;
-            }
-            const finalResponse = await requestHeaders(
-              method,
-              nextTarget,
-              redirectCount + 1
-            );
-            resolve(finalResponse);
-          } catch (error) {
-            reject(error);
-          }
-          return;
+          finish(resolve, {
+            statusCode,
+            headers: response.headers,
+            location
+          });
         }
+      );
 
-        response.destroy();
-        resolve(response);
+      abortRequest = () => {
+        request.destroy(signal?.reason instanceof Error
+          ? signal.reason
+          : new Error("Header request aborted"));
+      };
+
+      if (signal?.aborted) {
+        abortRequest();
+        return;
       }
-    );
 
-    request.on("timeout", () => {
-      request.destroy(new Error("Header request timed out"));
-    });
+      signal?.addEventListener("abort", abortRequest, { once: true });
 
-    request.on("error", reject);
-    request.end();
-  });
+      request.on("timeout", () => {
+        request.destroy(new Error("Header request timed out"));
+      });
+
+      request.on("error", (error) => {
+        finish(reject, error);
+      });
+
+      request.end();
+    }),
+    signal
+  );
+
+  if (response.statusCode >= 300 && response.statusCode < 400 && response.location) {
+    if (redirectCount >= MAX_REDIRECTS) {
+      const error = new Error("Too many redirects");
+      error.code = "ERR_TOO_MANY_REDIRECTS";
+      throw error;
+    }
+
+    const nextUrl = new URL(response.location, target.url).toString();
+    let nextTarget;
+
+    try {
+      nextTarget = await validateTarget(nextUrl);
+    } catch (error) {
+      error.code = "ERR_UNSAFE_TARGET";
+      throw error;
+    }
+
+    return requestHeaders(method, nextTarget, redirectCount + 1, signal);
+  }
+
+  return response;
 };
 
 const extractHeaderReport = (responseHeaders) => {
@@ -141,14 +173,18 @@ const extractHeaderReport = (responseHeaders) => {
   };
 };
 
-export const checkSecurityHeaders = async (rawUrl) => {
+export const checkSecurityHeaders = async (rawUrl, signal) => {
   try {
-    const target = await validateTarget(rawUrl);
+    const target = await withTimeout(
+      validateTarget(rawUrl),
+      HEADER_TIMEOUT_MS,
+      signal
+    );
 
     let response;
 
     try {
-      response = await requestHeaders("HEAD", target);
+      response = await requestHeaders("HEAD", target, 0, signal);
     } catch (error) {
       // A failed HEAD request must not trigger a second network path when the
       // failure is a redirect-validation or redirect-limit rejection. Doing
@@ -163,15 +199,15 @@ export const checkSecurityHeaders = async (rawUrl) => {
       response = null;
     }
 
-    if (!response || (response.statusCode ?? response.status) === 405) {
-      response = await requestHeaders("GET", target);
+    if (!response || response.statusCode === 405) {
+      response = await requestHeaders("GET", target, 0, signal);
     }
 
     const report = extractHeaderReport(response.headers);
 
     return {
       ...report,
-      statusCode: response.statusCode ?? response.status ?? null,
+      statusCode: response.statusCode ?? null,
       checkedUrl: target.url,
       reason: "success"
     };
@@ -184,7 +220,11 @@ export const checkSecurityHeaders = async (rawUrl) => {
       statusCode: null,
       checkedUrl: null,
       error: error.message || "Header check failed",
-      reason: "network_error"
+      reason: error?.code === "ERR_TRUSTSCAN_ABORTED" ||
+        error?.name === "AbortError" ||
+        /timed out/i.test(error?.message || "")
+        ? "timeout"
+        : "network_error"
     };
   }
 };

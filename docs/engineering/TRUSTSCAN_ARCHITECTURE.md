@@ -26,6 +26,12 @@
 
 ### TrustScan Execution Layer
 - runs passive checks (DNS, TLS, headers, reputation) in the completion path
+- enforces a process-level scan concurrency limit
+- enforces a shared outbound-operation concurrency limit
+- applies per-operation deadlines and one aggregate scan deadline
+- aborts HTTP/fetch/TLS operations when the aggregate deadline expires
+- bounds external response bodies before JSON parsing
+- records per-signal latency and failure category in scan evidence
 - writes factor results, scan evidence, and metadata into the report payload
 - caches repeated report payloads by normalized URL for short-term reuse
 
@@ -41,7 +47,9 @@
 ## Reliability Considerations
 - idempotent job creation by request fingerprint
 - retries for transient external lookup failures
-- timeout guards per check stage
+- per-check timeout guards plus a scan-level deadline
+- bounded outbound concurrency to protect sockets, DNS, and upstream quotas
+- bounded response bodies for external JSON lookups
 - latest-state persistence for crash recovery
 - short-lived in-memory cache for repeated scans of the same normalized URL
 
@@ -49,7 +57,22 @@
 - passive scanning only
 - target validation and deny rules for prohibited ranges
 - per-user and per-IP throttling
+- process-level scan and outbound concurrency limits
+- aggregate and per-signal network deadlines
 - auditable policy gate before completion-path execution
+- transient lookup failures produce unavailable evidence rather than malicious verdicts
+
+## Runtime Defaults
+The backend supports these optional environment variables:
+
+| Variable | Default | Purpose |
+| --- | ---: | --- |
+| TRUSTSCAN_SCAN_TIMEOUT_MS | 12000 | Aggregate deadline for one TrustScan execution |
+| TRUSTSCAN_MAX_CONCURRENT_SCANS | 2 | Maximum TrustScan executions per Node process |
+| TRUSTSCAN_MAX_OUTBOUND_CONCURRENCY | 8 | Maximum concurrent outbound TrustScan operations per Node process |
+| TRUSTSCAN_MAX_RESPONSE_BYTES | 262144 | Maximum external response body accepted before JSON parsing |
+
+These are process-local limits. A multi-instance deployment requires an external queue/rate limiter for fleet-wide enforcement.
 
 ## Future Scale Direction
 - dedicated queue backend

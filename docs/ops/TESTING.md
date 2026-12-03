@@ -36,6 +36,13 @@ Validate minimum checks:
 - job status transition accuracy
 - scorecard factor consistency
 - polling behavior under slow scans
+- aggregate scan deadline under a hanging dependency
+- per-operation timeout and cancellation
+- outbound concurrency limit
+- scan concurrency limit
+- oversized external response rejection
+- timeout/lookup failure produces unavailable evidence rather than a malicious verdict
+- redirect validation remains fail-closed
 - public shareable report route returns read-only content
 - PDF export action works from the TrustScan report page
 
