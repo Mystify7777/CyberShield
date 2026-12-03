@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   resolveMx: vi.fn(),
   resolveNs: vi.fn(),
   withTimeout: vi.fn(),
+  withOutboundSlot: vi.fn(),
   lookupDomainAgeDays: vi.fn(),
   normalizeTarget: vi.fn(),
   getRegistrableDomain: vi.fn()
@@ -19,7 +20,8 @@ vi.mock("dns", () => ({
 }));
 
 vi.mock("../../src/services/trustscan/networkUtils.js", () => ({
-  withTimeout: mocks.withTimeout
+  withTimeout: mocks.withTimeout,
+  withOutboundSlot: mocks.withOutboundSlot
 }));
 
 vi.mock("../../src/services/trustscan/rdapService.js", () => ({
@@ -40,6 +42,7 @@ describe("checkDomainSignals", () => {
     mocks.normalizeTarget.mockReturnValue({ hostname: "www.example.com" });
     mocks.getRegistrableDomain.mockReturnValue("example.com");
     mocks.withTimeout.mockImplementation(async (promise) => promise);
+    mocks.withOutboundSlot.mockImplementation(async (operation) => operation());
 
     mocks.lookup.mockResolvedValue([{ address: "8.8.8.8", family: 4 }]);
     mocks.resolveMx.mockResolvedValue([]);
