@@ -14,6 +14,17 @@ export const buildSslFactor = (ssl) => {
     };
   }
 
+  if (ssl.reason === "timeout" || ssl.reason === "network_error") {
+    return {
+      key: "ssl",
+      label: "Transport Security",
+      impact: 0,
+      status: "warn",
+      reason: ssl.reason,
+      detail: `Certificate check unavailable: ${ssl.error || "network lookup failed"}.`
+    };
+  }
+
   return {
     key: "ssl",
     label: "Transport Security",
@@ -31,6 +42,21 @@ export const buildHeadersFactor = (headers) => {
   const scoreDelta = typeof headers?.scoreDelta === "number" ? headers.scoreDelta : -25;
   const isStrong = grade === "Strong";
   const isGood = grade === "Good";
+
+  if (headers?.reason === "timeout" || headers?.reason === "network_error") {
+    return {
+      key: "headers",
+      label: "Browser Protection Controls",
+      impact: 0,
+      status: "warn",
+      reason: headers.reason,
+      detail: `Header check unavailable: ${headers.error || "network lookup failed"}.`,
+      present,
+      missing: [],
+      grade: "Unknown"
+    };
+  }
+
   const softenedImpact = scoreDelta < 0 ? Math.max(Math.round(scoreDelta * 0.6), -15) : scoreDelta;
 
   return {
@@ -50,7 +76,7 @@ export const buildDomainFactor = (domain) => {
   const ageText = typeof domain.ageDays === "number"
     ? `${domain.ageDays} days old`
     : "domain age unavailable";
-  const resolvesText = !domain.resolves && domain.reason === "network_error"
+  const resolvesText = !domain.resolves && ["network_error", "timeout"].includes(domain.reason)
     ? "DNS lookup timed out or was unavailable"
     : domain.resolves
       ? "DNS resolves cleanly"
@@ -63,7 +89,7 @@ export const buildDomainFactor = (domain) => {
   let status = "pass";
   if (domain.grade === "Broken") {
     status = "fail";
-  } else if (!domain.resolves && domain.reason === "network_error") {
+  } else if (!domain.resolves && ["network_error", "timeout"].includes(domain.reason)) {
     status = "warn";
   } else if (domain.grade === "Suspicious" || domain.scoreDelta < -15) {
     status = "warn";
