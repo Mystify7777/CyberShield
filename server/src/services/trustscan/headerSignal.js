@@ -205,7 +205,9 @@ export const checkSecurityHeaders = async (rawUrl, signal) => {
       statusCode: null,
       checkedUrl: null,
       error: error.message || "Header check failed",
-      reason: error?.code === "ERR_TRUSTSCAN_ABORTED" || error?.name === "AbortError"
+      reason: error?.code === "ERR_TRUSTSCAN_ABORTED" ||
+        error?.name === "AbortError" ||
+        /timed out/i.test(error?.message || "")
         ? "timeout"
         : "network_error"
     };
