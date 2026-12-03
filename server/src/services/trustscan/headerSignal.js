@@ -88,6 +88,28 @@ const requestHeaders = async (method, target, redirectCount = 0, signal) => {
     }),
     signal
   );
+
+  if (response.statusCode >= 300 && response.statusCode < 400 && response.location) {
+    if (redirectCount >= MAX_REDIRECTS) {
+      const error = new Error("Too many redirects");
+      error.code = "ERR_TOO_MANY_REDIRECTS";
+      throw error;
+    }
+
+    const nextUrl = new URL(response.location, target.url).toString();
+    let nextTarget;
+
+    try {
+      nextTarget = await validateTarget(nextUrl);
+    } catch (error) {
+      error.code = "ERR_UNSAFE_TARGET";
+      throw error;
+    }
+
+    return requestHeaders(method, nextTarget, redirectCount + 1, signal);
+  }
+
+  return response;
 };
 
 const extractHeaderReport = (responseHeaders) => {
@@ -172,7 +194,7 @@ export const checkSecurityHeaders = async (rawUrl, signal) => {
       response = null;
     }
 
-    if (!response || (response.statusCode ?? response.status) === 405) {
+    if (!response || response.statusCode === 405) {
       response = await requestHeaders("GET", target, 0, signal);
     }
 
