@@ -426,7 +426,7 @@ describe("TrustScan Routes", () => {
 
       expect(res.status).toBe(500);
       expect(res.body.success).toBe(false);
-      expect(res.body.message).toBe("Cast to ObjectId failed");
+      expect(res.body.message).toBe("Internal server error");
     });
   });
 
