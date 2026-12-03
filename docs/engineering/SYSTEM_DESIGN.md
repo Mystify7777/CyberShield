@@ -39,11 +39,15 @@ Responsibilities:
 
 Status:
 - implemented as a background worker service invoked from the TrustScan job lifecycle
-- jobs are persisted before execution and claimed atomically
+- jobs are persisted before execution and claimed atomically with a per-attempt lease token
+- lease heartbeats keep active jobs from being reclaimed as stale
 - status polling is read-only
 
 Responsibilities:
-- claim queued/retryable jobs without duplicate execution
+- claim queued/retryable jobs with ownership-checked lifecycle transitions
+- recover persisted reports without rerunning scanners
+- schedule retries durably across process restarts
+- bound recovery and dispatch concurrency
 - run passive URL checks (TLS, DNS, headers, reputation)
 - persist exactly one report per job through an idempotent upsert
 - mark jobs completed only after a report exists
@@ -87,8 +91,8 @@ Client UI
   -> Express API
      -> MongoDB
      -> FastAPI AI
-     -> Queue (planned)
-        -> TrustScan Worker (planned)
+     -> TrustScan Worker
+        -> Queue (planned for distributed scaling)
 ```
 
 ## Reliability Principles
