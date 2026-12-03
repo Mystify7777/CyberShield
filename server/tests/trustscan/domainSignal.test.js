@@ -45,7 +45,7 @@ describe("checkDomainSignals", () => {
     };
 
     mocks.resolver = resolver;
-    mocks.Resolver.mockImplementation(() => mocks.resolver);
+    mocks.Resolver.mockImplementation(function ResolverMock() { return mocks.resolver; });
     mocks.lookupDomainAgeDays.mockResolvedValue({
       ageDays: null,
       reason: "not_found"
@@ -93,7 +93,7 @@ describe("checkDomainSignals", () => {
   });
 
   it("returns broken when lookup indicates NXDOMAIN", async () => {
-    const resolver = mocks.Resolver.mock.results[0].value;
+    const resolver = mocks.resolver;
     resolver.resolve4.mockRejectedValue(
       Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" })
     );
