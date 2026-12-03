@@ -90,5 +90,56 @@ describe("TrustScan report builder cache", () => {
     expect(second.jobId).toBe("job_2");
     expect(first.userId).toBe("user_1");
     expect(second.userId).toBe("user_2");
+    expect(first.scanEvidence).not.toBe(second.scanEvidence);
+    expect(first.scanEvidence[0].occurredAt).not.toBe(second.scanEvidence[0].occurredAt);
+    expect(first.factors).not.toBe(second.factors);
+
+    first.scanEvidence[0].message = "mutated";
+    first.factors[0].detail = "mutated";
+
+    expect(second.scanEvidence[0].message).not.toBe("mutated");
+    expect(second.factors[0].detail).not.toBe("mutated");
+  });
+
+  it("does not collapse case-sensitive URL paths into the same cache entry", async () => {
+    await buildTrustScanReportPayload({
+      _id: "job_path_1",
+      userId: "user_1",
+      url: "https://example.com/Path",
+      normalizedDomain: "example.com"
+    });
+
+    await buildTrustScanReportPayload({
+      _id: "job_path_2",
+      userId: "user_2",
+      url: "https://example.com/path",
+      normalizedDomain: "example.com"
+    });
+
+    expect(mocks.runSslTlsCheck).toHaveBeenCalledTimes(2);
+    expect(mocks.checkSecurityHeaders).toHaveBeenCalledTimes(2);
+    expect(mocks.checkDomainSignals).toHaveBeenCalledTimes(2);
+    expect(mocks.checkReputationSignals).toHaveBeenCalledTimes(2);
+  });
+
+  it("reuses the cache for URL fragments but keeps per-job URL metadata", async () => {
+    const first = await buildTrustScanReportPayload({
+      _id: "job_fragment_1",
+      userId: "user_1",
+      url: "https://example.com/#first",
+      normalizedDomain: "example.com"
+    });
+
+    const second = await buildTrustScanReportPayload({
+      _id: "job_fragment_2",
+      userId: "user_2",
+      url: "https://example.com/#second",
+      normalizedDomain: "example.com"
+    });
+
+    expect(mocks.runSslTlsCheck).toHaveBeenCalledTimes(1);
+    expect(mocks.checkReputationSignals).toHaveBeenCalledTimes(1);
+    expect(first.factors).not.toBe(second.factors);
+    expect(second.scanEvidence).toHaveLength(4);
   });
 });
