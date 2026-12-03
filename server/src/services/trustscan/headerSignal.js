@@ -1,7 +1,8 @@
 import http from "http";
 import https from "https";
 import {
-  withOutboundSlot
+  withOutboundSlot,
+  withTimeout
 } from "./networkUtils.js";
 import {
   createPinnedLookup,
@@ -174,7 +175,11 @@ const extractHeaderReport = (responseHeaders) => {
 
 export const checkSecurityHeaders = async (rawUrl, signal) => {
   try {
-    const target = await validateTarget(rawUrl);
+    const target = await withTimeout(
+      validateTarget(rawUrl),
+      HEADER_TIMEOUT_MS,
+      signal
+    );
 
     let response;
 
