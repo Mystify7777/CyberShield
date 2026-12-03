@@ -128,12 +128,22 @@ export const createTrustScan = asyncHandler(async (req, res) => {
     return sendError(res, 409, "A scan for this URL is already in progress");
   }
 
-  const job = await TrustScanJob.create({
-    userId: req.user._id,
-    url: normalized.url,
-    normalizedDomain: normalized.normalizedDomain,
-    status: "queued"
-  });
+  let job;
+
+  try {
+    job = await TrustScanJob.create({
+      userId: req.user._id,
+      url: normalized.url,
+      normalizedDomain: normalized.normalizedDomain,
+      status: "queued"
+    });
+  } catch (error) {
+    if (error?.code === 11000) {
+      return sendError(res, 409, "A scan for this URL is already in progress");
+    }
+
+    throw error;
+  }
 
   enqueueTrustScanJob(job._id);
 
