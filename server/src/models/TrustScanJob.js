@@ -23,6 +23,16 @@ const trustScanJobSchema = new mongoose.Schema(
       default: "queued",
       index: true
     },
+    attempts: {
+      type: Number,
+      default: 0,
+      min: 0
+    },
+    nextAttemptAt: {
+      type: Date,
+      default: null,
+      index: true
+    },
     startedAt: {
       type: Date,
       default: null
