@@ -307,7 +307,7 @@ export const readResponseTextWithLimit = async (
   const contentLength = Number.parseInt(response.headers?.get?.("content-length") || "", 10);
 
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
-    response.body?.cancel?.().catch?.(() => {});
+    await Promise.resolve(response.body?.cancel?.()).catch(() => {});
     throw new Error("Response exceeds TrustScan response size limit");
   }
 
