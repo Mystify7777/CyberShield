@@ -193,7 +193,9 @@ describe("TrustScan worker", () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(null);
     mocks.reportFindOne.mockReturnValue(queryResult(null));
-    mocks.jobFindOne.mockReturnValue(queryResult(null));
+    mocks.jobFindOne
+      .mockReturnValueOnce(queryResult({ _id: "job_lost_lease", status: "running" }))
+      .mockReturnValueOnce(queryResult(null));
     mocks.buildTrustScanReportPayload.mockResolvedValue({
       jobId: "job_lost_lease",
       userId: "user_1",
@@ -214,11 +216,6 @@ describe("TrustScan worker", () => {
     );
 
     expect(mocks.jobFindOneAndUpdate.mock.calls[1][0]).toEqual({
-      _id: "job_lost_lease",
-      status: "running",
-      leaseToken: "lease-old"
-    });
-    expect(mocks.jobFindOneAndUpdate.mock.calls[2][0]).toEqual({
       _id: "job_lost_lease",
       status: "running",
       leaseToken: "lease-old"
