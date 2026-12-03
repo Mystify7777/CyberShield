@@ -134,8 +134,21 @@ describe("checkDomainSignals", () => {
     const resolver = mocks.Resolver.mock.results[0].value;
     const controller = new AbortController();
 
-    resolver.resolve4.mockImplementation(() => new Promise(() => {}));
-    resolver.resolve6.mockImplementation(() => new Promise(() => {}));
+    let rejectResolve4;
+    let rejectResolve6;
+    const pending4 = new Promise((_, reject) => {
+      rejectResolve4 = reject;
+    });
+    const pending6 = new Promise((_, reject) => {
+      rejectResolve6 = reject;
+    });
+
+    resolver.resolve4.mockImplementation(() => pending4);
+    resolver.resolve6.mockImplementation(() => pending6);
+    resolver.cancel.mockImplementation(() => {
+      rejectResolve4(Object.assign(new Error("DNS query cancelled"), { code: "ECANCELLED" }));
+      rejectResolve6(Object.assign(new Error("DNS query cancelled"), { code: "ECANCELLED" }));
+    });
 
     const promise = checkDomainSignals("https://www.example.com", controller.signal);
     controller.abort(new Error("scan timed out"));
