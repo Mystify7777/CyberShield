@@ -39,6 +39,15 @@ const getCachedSignals = (url) => {
   return entry.signals;
 };
 
+const buildCachedEvidence = ({ key, label, result }) =>
+  buildEvidenceEvent({
+    key,
+    label,
+    result,
+    startedAtMs: Date.now(),
+    endedAtMs: Date.now()
+  });
+
 const setCachedSignals = (url, signals) => {
   signalCache.set(getCacheKey(url), {
     cachedAt: Date.now(),
@@ -151,7 +160,31 @@ const getSafeReputationResult = (result, url) => ({
 const executeSignals = async (job) => {
   const cached = getCachedSignals(job.url);
   if (cached) {
-    return cached;
+    return {
+      ...cached,
+      scanEvidence: [
+        buildCachedEvidence({
+          key: "ssl",
+          label: "TLS handshake",
+          result: cached.ssl
+        }),
+        buildCachedEvidence({
+          key: "headers",
+          label: "Headers analyzed",
+          result: cached.headers
+        }),
+        buildCachedEvidence({
+          key: "dns",
+          label: "DNS resolved",
+          result: cached.domain
+        }),
+        buildCachedEvidence({
+          key: "reputation",
+          label: "Reputation source",
+          result: cached.reputation
+        })
+      ]
+    };
   }
 
   const scanStartTime = Date.now();
@@ -195,7 +228,13 @@ const executeSignals = async (job) => {
       ssl: getSafeSslResult(sslResult.result),
       headers: getSafeHeadersResult(headersResult.result),
       domain: getSafeDomainResult(domainResult.result),
-      reputation: getSafeReputationResult(reputationResult.result, job.url),
+      reputation: getSafeReputationResult(reputationResult.result, job.url)
+    };
+
+    setCachedSignals(job.url, signals);
+
+    return {
+      ...signals,
       scanEvidence: [
         sslResult.evidence,
         headersResult.evidence,
@@ -206,9 +245,6 @@ const executeSignals = async (job) => {
           new Date(left.occurredAt).getTime() - new Date(right.occurredAt).getTime()
       )
     };
-
-    setCachedSignals(job.url, signals);
-    return signals;
   } finally {
     controller.abort();
     cleanup();
