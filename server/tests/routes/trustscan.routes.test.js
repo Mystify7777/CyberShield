@@ -293,11 +293,12 @@ describe("TrustScan Routes", () => {
       expect(res.body.success).toBe(true);
       expect(res.body.data).toMatchObject({
         jobId: "job_1",
-        status: "running",
+        status: "queued",
         url: "https://example.com/",
         normalizedDomain: "example.com"
       });
       expect(typeof res.body.data.etaSeconds).toBe("number");
+      expect(mocks.enqueueTrustScanJob).toHaveBeenCalledWith("job_1");
     });
 
     it("returns 401 without token", async () => {
