@@ -31,6 +31,12 @@ export class TrustScanAbortError extends Error {
   }
 }
 
+const getAbortReason = (signal) => (
+  signal?.reason instanceof Error
+    ? signal.reason
+    : new TrustScanAbortError()
+);
+
 export const createChildAbortController = (parentSignal, timeoutMs) => {
   const controller = new AbortController();
 
@@ -91,9 +97,7 @@ export const withTimeout = (promise, timeoutMs, signal) => new Promise((resolve,
   };
 
   const onAbort = () => {
-    settle(reject, signal.reason instanceof Error
-      ? signal.reason
-      : new TrustScanAbortError());
+    settle(reject, getAbortReason(signal));
   };
 
   if (signal?.aborted) {
@@ -116,26 +120,34 @@ export const withTimeout = (promise, timeoutMs, signal) => new Promise((resolve,
 
 export class AsyncSemaphore {
   #available;
+  #active = 0;
   #waiters = [];
 
   constructor(limit) {
+    if (!Number.isInteger(limit) || limit <= 0) {
+      throw new Error("Semaphore limit must be a positive integer");
+    }
+
     this.#available = limit;
   }
 
   get activeCount() {
-    return this.#waiters.length === 0 ? 0 : undefined;
+    return this.#active;
+  }
+
+  get queuedCount() {
+    return this.#waiters.length;
   }
 
   async acquire(signal) {
     if (signal?.aborted) {
-      throw signal.reason instanceof Error
-        ? signal.reason
-        : new TrustScanAbortError();
+      throw getAbortReason(signal);
     }
 
     if (this.#available > 0) {
       this.#available -= 1;
-      return () => this.release();
+      this.#active += 1;
+      return this.#createRelease();
     }
 
     return new Promise((resolve, reject) => {
@@ -143,7 +155,8 @@ export class AsyncSemaphore {
         resolve,
         reject,
         signal,
-        onAbort: null
+        onAbort: null,
+        settled: false
       };
 
       const removeWaiter = () => {
@@ -153,28 +166,82 @@ export class AsyncSemaphore {
         }
       };
 
-      waiter.onAbort = () => {
+      const rejectWaiter = () => {
+        if (waiter.settled) return;
+        waiter.settled = true;
         removeWaiter();
-        reject(signal.reason instanceof Error
-          ? signal.reason
-          : new TrustScanAbortError());
+        signal?.removeEventListener("abort", waiter.onAbort);
+        reject(getAbortReason(signal));
       };
 
-      signal?.addEventListener("abort", waiter.onAbort, { once: true });
+      waiter.onAbort = rejectWaiter;
+
       this.#waiters.push(waiter);
+
+      if (signal?.aborted) {
+        rejectWaiter();
+        return;
+      }
+
+      signal?.addEventListener("abort", waiter.onAbort, { once: true });
     });
   }
 
-  release() {
-    const next = this.#waiters.shift();
+  #createRelease() {
+    let released = false;
 
-    if (!next) {
+    return () => {
+      if (released) return;
+      released = true;
+
+      const next = this.#takeNextWaiter();
+      if (next) {
+        next.settled = true;
+        next.signal?.removeEventListener("abort", next.onAbort);
+        next.resolve(this.#createRelease());
+        return;
+      }
+
+      this.#active -= 1;
       this.#available += 1;
+    };
+  }
+
+  #takeNextWaiter() {
+    while (this.#waiters.length > 0) {
+      const waiter = this.#waiters.shift();
+
+      if (waiter.settled || waiter.signal?.aborted) {
+        waiter.settled = true;
+        waiter.signal?.removeEventListener("abort", waiter.onAbort);
+        if (!waiter.signal?.aborted) {
+          waiter.reject(new TrustScanAbortError());
+        }
+        continue;
+      }
+
+      return waiter;
+    }
+
+    return null;
+  }
+
+  release() {
+    const next = this.#takeNextWaiter();
+
+    if (next) {
+      next.settled = true;
+      next.signal?.removeEventListener("abort", next.onAbort);
+      next.resolve(this.#createRelease());
       return;
     }
 
-    next.signal?.removeEventListener("abort", next.onAbort);
-    next.resolve(() => this.release());
+    if (this.#active === 0) {
+      return;
+    }
+
+    this.#active -= 1;
+    this.#available += 1;
   }
 }
 
@@ -192,19 +259,61 @@ export const withOutboundSlot = async (operation, signal) => {
   }
 };
 
+const readChunkWithAbort = async (reader, signal) => {
+  if (signal?.aborted) {
+    const reason = getAbortReason(signal);
+    await reader.cancel(reason).catch(() => {});
+    throw reason;
+  }
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+
+    const cleanup = () => {
+      signal?.removeEventListener("abort", onAbort);
+    };
+
+    const settle = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      callback(value);
+    };
+
+    const onAbort = () => {
+      const reason = getAbortReason(signal);
+      reader.cancel(reason).catch(() => {});
+      settle(reject, reason);
+    };
+
+    signal?.addEventListener("abort", onAbort, { once: true });
+
+    reader.read().then(
+      (result) => settle(resolve, result),
+      (error) => settle(reject, error)
+    );
+  });
+};
+
 export const readResponseTextWithLimit = async (
   response,
-  maxBytes = TRUSTSCAN_MAX_RESPONSE_BYTES
+  maxBytes = TRUSTSCAN_MAX_RESPONSE_BYTES,
+  signal
 ) => {
+  if (signal?.aborted) {
+    throw getAbortReason(signal);
+  }
+
   const contentLength = Number.parseInt(response.headers?.get?.("content-length") || "", 10);
 
   if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    response.body?.cancel?.().catch?.(() => {});
     throw new Error("Response exceeds TrustScan response size limit");
   }
 
   if (!response.body?.getReader) {
     if (typeof response.text === "function") {
-      const text = await response.text();
+      const text = await withTimeout(response.text(), 0, signal);
       if (Buffer.byteLength(text, "utf8") > maxBytes) {
         throw new Error("Response exceeds TrustScan response size limit");
       }
@@ -212,7 +321,7 @@ export const readResponseTextWithLimit = async (
     }
 
     if (typeof response.json === "function") {
-      const payload = await response.json();
+      const payload = await withTimeout(response.json(), 0, signal);
       const text = JSON.stringify(payload);
       if (Buffer.byteLength(text, "utf8") > maxBytes) {
         throw new Error("Response exceeds TrustScan response size limit");
@@ -220,7 +329,7 @@ export const readResponseTextWithLimit = async (
       return text;
     }
 
-    throw new Error("Response body is unavailable");
+    return "";
   }
 
   const reader = response.body.getReader();
@@ -229,7 +338,7 @@ export const readResponseTextWithLimit = async (
 
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await readChunkWithAbort(reader, signal);
 
       if (done) break;
 
@@ -269,25 +378,24 @@ export const fetchJsonWithBounds = async (
   const { controller, cleanup } = createChildAbortController(signal, timeoutMs);
 
   try {
-    const response = await withOutboundSlot(
-      () => fetch(url, {
+    return await withOutboundSlot(async () => {
+      const response = await fetch(url, {
         ...options,
         signal: controller.signal
-      }),
-      controller.signal
-    );
+      });
 
-    if (!response.ok) {
-      return response;
-    }
+      const text = await readResponseTextWithLimit(
+        response,
+        maxResponseBytes,
+        controller.signal
+      );
 
-    const text = await readResponseTextWithLimit(response, maxResponseBytes);
-
-    return {
-      ok: response.ok,
-      status: response.status,
-      json: async () => JSON.parse(text)
-    };
+      return {
+        ok: response.ok,
+        status: response.status,
+        json: async () => JSON.parse(text)
+      };
+    }, controller.signal);
   } finally {
     cleanup();
   }
