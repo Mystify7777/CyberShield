@@ -419,7 +419,7 @@ describe("TrustScan Routes", () => {
 
       expect(res.status).toBe(500);
       expect(res.body.success).toBe(false);
-      expect(res.body.message).toBe("Internal server error");
+      expect(res.body.message).toBe("Unable to retrieve TrustScan status");
     });
   });
 
