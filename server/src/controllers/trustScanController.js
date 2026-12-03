@@ -187,9 +187,11 @@ const getSafeReputationResult = (result, url) => ({
 const buildMockReportPayload = async (job) => {
   const scanStartTime = Date.now();
   const { controller, cleanup } = createChildAbortController(null, TRUSTSCAN_SCAN_TIMEOUT_MS);
-  const releaseScanSlot = await trustScanExecutionSemaphore.acquire(controller.signal);
+  let releaseScanSlot;
 
   try {
+    releaseScanSlot = await trustScanExecutionSemaphore.acquire(controller.signal);
+
     const [sslResult, headersResult, domainResult, reputationResult] = await Promise.all([
       runTimedSignal("ssl", "TLS handshake", () => runSslTlsCheck(job.url, controller.signal), scanStartTime),
       runTimedSignal("headers", "Headers analyzed", () => checkSecurityHeaders(job.url, controller.signal), scanStartTime),
@@ -238,7 +240,7 @@ const buildMockReportPayload = async (job) => {
   } finally {
     controller.abort();
     cleanup();
-    releaseScanSlot();
+    releaseScanSlot?.();
   }
 };
 
