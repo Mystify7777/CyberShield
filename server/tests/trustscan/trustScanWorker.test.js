@@ -125,6 +125,33 @@ describe("TrustScan worker", () => {
     expect(mocks.reportFindOneAndUpdate).not.toHaveBeenCalled();
   });
 
+  it("marks the job failed when report persistence fails", async () => {
+    const job = {
+      _id: "job_persist_failure",
+      status: "running",
+      attempts: 1
+    };
+
+    mocks.jobFindOneAndUpdate
+      .mockResolvedValueOnce(job)
+      .mockResolvedValueOnce({
+        _id: "job_persist_failure",
+        status: "failed",
+        nextAttemptAt: null
+      });
+    mocks.reportFindOneAndUpdate.mockRejectedValue(
+      Object.assign(new Error("duplicate report write"), { code: 11000 })
+    );
+    mocks.reportFindOne.mockResolvedValue(null);
+    mocks.jobFindById.mockResolvedValue(job);
+
+    await expect(processTrustScanJob("job_persist_failure")).rejects.toThrow(
+      "duplicate report write"
+    );
+
+    expect(mocks.jobFindOneAndUpdate.mock.calls[1][1].$set.status).toBe("failed");
+  });
+
   it("marks a failed execution without exposing the internal error", async () => {
     const job = {
       _id: "job_1",
