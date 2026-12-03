@@ -343,6 +343,10 @@ export const enqueueTrustScanJob = (jobId) => {
   queueDispatch(jobId);
 };
 
+export const startTrustScanRecoveryScheduler = () => {
+  startRecoveryScheduler();
+};
+
 export const recoverPendingTrustScanJobs = async () => {
   if (recoveryRunning) {
     return 0;
@@ -374,7 +378,6 @@ export const recoverPendingTrustScanJobs = async () => {
 
     pendingJobs.forEach(({ _id }) => queueDispatch(_id));
 
-    startRecoveryScheduler();
     await scheduleNextRetryWake();
 
     return pendingJobs.length;
