@@ -301,6 +301,23 @@ describe("TrustScan Routes", () => {
       expect(mocks.enqueueTrustScanJob).toHaveBeenCalledWith("job_1");
     });
 
+    it("returns 409 when the active-job unique index rejects a duplicate", async () => {
+      mocks.jobFindOne.mockResolvedValue(null);
+      mocks.jobCreate.mockRejectedValue(
+        Object.assign(new Error("duplicate active scan"), { code: 11000 })
+      );
+
+      const res = await request(app)
+        .post("/api/trustscan")
+        .set(authHeader())
+        .send({ url: "example.com" });
+
+      expect(res.status).toBe(409);
+      expect(res.body.success).toBe(false);
+      expect(res.body.message).toBe("A scan for this URL is already in progress");
+      expect(mocks.enqueueTrustScanJob).not.toHaveBeenCalled();
+    });
+
     it("returns 401 without token", async () => {
       const res = await request(app)
         .post("/api/trustscan")
