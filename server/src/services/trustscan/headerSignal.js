@@ -23,9 +23,18 @@ const headerWeights = {
 const requestHeaders = async (method, target, redirectCount = 0, signal) => {
   const client = target.protocol === "http:" ? http : https;
 
-  const response = await withOutboundSlot(
+  return withOutboundSlot(
     () => new Promise((resolve, reject) => {
+      let settled = false;
       let abortRequest;
+
+      const finish = (callback, value) => {
+        if (settled) return;
+        settled = true;
+        signal?.removeEventListener("abort", abortRequest);
+        callback(value);
+      };
+
       const request = client.request(
         {
           method,
@@ -38,7 +47,19 @@ const requestHeaders = async (method, target, redirectCount = 0, signal) => {
           timeout: HEADER_TIMEOUT_MS
         },
         (response) => {
-          resolve(response);
+          const statusCode = response.statusCode ?? 0;
+          const location = response.headers.location;
+
+          // TrustScan only needs response headers. Destroy the response as soon
+          // as they are captured so the outbound permit never covers an
+          // unbounded response body.
+          response.destroy();
+
+          finish(resolve, {
+            statusCode,
+            headers: response.headers,
+            location
+          });
         }
       );
 
@@ -46,10 +67,6 @@ const requestHeaders = async (method, target, redirectCount = 0, signal) => {
         request.destroy(signal?.reason instanceof Error
           ? signal.reason
           : new Error("Header request aborted"));
-      };
-
-      const cleanupAbortListener = () => {
-        signal?.removeEventListener("abort", abortRequest);
       };
 
       if (signal?.aborted) {
@@ -64,41 +81,13 @@ const requestHeaders = async (method, target, redirectCount = 0, signal) => {
       });
 
       request.on("error", (error) => {
-        cleanupAbortListener();
-        reject(error);
+        finish(reject, error);
       });
-      request.on("response", cleanupAbortListener);
+
       request.end();
     }),
     signal
   );
-
-  const statusCode = response.statusCode ?? 0;
-  const location = response.headers.location;
-
-  if (statusCode >= 300 && statusCode < 400 && location) {
-    response.destroy();
-
-    if (redirectCount >= MAX_REDIRECTS) {
-      const error = new Error("Too many redirects");
-      error.code = "ERR_TOO_MANY_REDIRECTS";
-      throw error;
-    }
-
-    const nextUrl = new URL(location, target.url).toString();
-    let nextTarget;
-
-    try {
-      nextTarget = await validateTarget(nextUrl);
-    } catch (error) {
-      error.code = "ERR_UNSAFE_TARGET";
-      throw error;
-    }
-
-    return requestHeaders(method, nextTarget, redirectCount + 1, signal);
-  }
-
-  return response;
 };
 
 const extractHeaderReport = (responseHeaders) => {
@@ -188,11 +177,10 @@ export const checkSecurityHeaders = async (rawUrl, signal) => {
     }
 
     const report = extractHeaderReport(response.headers);
-    response.destroy();
 
     return {
       ...report,
-      statusCode: response.statusCode ?? response.status ?? null,
+      statusCode: response.statusCode ?? null,
       checkedUrl: target.url,
       reason: "success"
     };
