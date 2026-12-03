@@ -1,6 +1,10 @@
 import http from "http";
 import https from "https";
 import {
+  createChildAbortController,
+  withOutboundSlot
+} from "./networkUtils.js";
+import {
   createPinnedLookup,
   validateTarget
 } from "./urlUtils.js";
@@ -17,68 +21,76 @@ const headerWeights = {
   "permissions-policy": { key: "Permissions-Policy", impact: 0, label: "Permissions-Policy" }
 };
 
-const requestHeaders = async (method, target, redirectCount = 0) => {
+const requestHeaders = async (method, target, redirectCount = 0, signal) => {
   const client = target.protocol === "http:" ? http : https;
 
-  return await new Promise((resolve, reject) => {
-    const request = client.request(
-      {
-        method,
-        hostname: target.hostname,
-        port: target.port,
-        path: `${target.pathname}${target.search}`,
-        lookup: createPinnedLookup(target),
-        rejectUnauthorized: false,
-        servername: target.hostname,
-        timeout: HEADER_TIMEOUT_MS
-      },
-      async (response) => {
-        const statusCode = response.statusCode ?? 0;
-        const location = response.headers.location;
-
-        if (statusCode >= 300 && statusCode < 400 && location) {
-          response.destroy();
-
-          if (redirectCount >= MAX_REDIRECTS) {
-            const error = new Error("Too many redirects");
-            error.code = "ERR_TOO_MANY_REDIRECTS";
-            reject(error);
-            return;
-          }
-
-          try {
-            const nextUrl = new URL(location, target.url).toString();
-            let nextTarget;
-            try {
-              nextTarget = await validateTarget(nextUrl);
-            } catch (error) {
-              error.code = "ERR_UNSAFE_TARGET";
-              throw error;
-            }
-            const finalResponse = await requestHeaders(
-              method,
-              nextTarget,
-              redirectCount + 1
-            );
-            resolve(finalResponse);
-          } catch (error) {
-            reject(error);
-          }
-          return;
+  const response = await withOutboundSlot(
+    () => new Promise((resolve, reject) => {
+      const request = client.request(
+        {
+          method,
+          hostname: target.hostname,
+          port: target.port,
+          path: `${target.pathname}${target.search}`,
+          lookup: createPinnedLookup(target),
+          rejectUnauthorized: false,
+          servername: target.hostname,
+          timeout: HEADER_TIMEOUT_MS
+        },
+        (response) => {
+          resolve(response);
         }
+      );
 
-        response.destroy();
-        resolve(response);
+      const abortRequest = () => {
+        request.destroy(signal?.reason instanceof Error
+          ? signal.reason
+          : new Error("Header request aborted"));
+      };
+
+      if (signal?.aborted) {
+        abortRequest();
+        return;
       }
-    );
 
-    request.on("timeout", () => {
-      request.destroy(new Error("Header request timed out"));
-    });
+      signal?.addEventListener("abort", abortRequest, { once: true });
 
-    request.on("error", reject);
-    request.end();
-  });
+      request.on("timeout", () => {
+        request.destroy(new Error("Header request timed out"));
+      });
+
+      request.on("error", reject);
+      request.end();
+    }),
+    signal
+  );
+
+  const statusCode = response.statusCode ?? 0;
+  const location = response.headers.location;
+
+  if (statusCode >= 300 && statusCode < 400 && location) {
+    response.destroy();
+
+    if (redirectCount >= MAX_REDIRECTS) {
+      const error = new Error("Too many redirects");
+      error.code = "ERR_TOO_MANY_REDIRECTS";
+      throw error;
+    }
+
+    const nextUrl = new URL(location, target.url).toString();
+    let nextTarget;
+
+    try {
+      nextTarget = await validateTarget(nextUrl);
+    } catch (error) {
+      error.code = "ERR_UNSAFE_TARGET";
+      throw error;
+    }
+
+    return requestHeaders(method, nextTarget, redirectCount + 1, signal);
+  }
+
+  return response;
 };
 
 const extractHeaderReport = (responseHeaders) => {
@@ -141,14 +153,14 @@ const extractHeaderReport = (responseHeaders) => {
   };
 };
 
-export const checkSecurityHeaders = async (rawUrl) => {
+export const checkSecurityHeaders = async (rawUrl, signal) => {
   try {
     const target = await validateTarget(rawUrl);
 
     let response;
 
     try {
-      response = await requestHeaders("HEAD", target);
+      response = await requestHeaders("HEAD", target, 0, signal);
     } catch (error) {
       // A failed HEAD request must not trigger a second network path when the
       // failure is a redirect-validation or redirect-limit rejection. Doing
@@ -164,10 +176,11 @@ export const checkSecurityHeaders = async (rawUrl) => {
     }
 
     if (!response || (response.statusCode ?? response.status) === 405) {
-      response = await requestHeaders("GET", target);
+      response = await requestHeaders("GET", target, 0, signal);
     }
 
     const report = extractHeaderReport(response.headers);
+    response.destroy();
 
     return {
       ...report,
@@ -184,7 +197,9 @@ export const checkSecurityHeaders = async (rawUrl) => {
       statusCode: null,
       checkedUrl: null,
       error: error.message || "Header check failed",
-      reason: "network_error"
+      reason: error?.code === "ERR_TRUSTSCAN_ABORTED" || error?.name === "AbortError"
+        ? "timeout"
+        : "network_error"
     };
   }
 };
