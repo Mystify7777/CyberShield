@@ -217,6 +217,25 @@ describe("checkSecurityHeaders", () => {
     expect(mocks.httpsRequest).toHaveBeenCalledTimes(6);
   });
 
+  it("destroys a response after headers so a stalled body cannot retain the outbound slot", async () => {
+    const response = buildResponse({
+      statusCode: 200,
+      headers: {
+        "content-security-policy": "default-src 'self'"
+      }
+    });
+
+    mocks.httpsRequest.mockImplementation((options, callback) => createRequestHarness(() => {
+      callback(response);
+    }));
+
+    const result = await checkSecurityHeaders("https://example.com");
+
+    expect(result.reason).toBe("success");
+    expect(result.statusCode).toBe(200);
+    expect(response.destroy).toHaveBeenCalledTimes(1);
+  });
+
   it("returns poor result when HEAD and GET both time out", async () => {
     mocks.httpsRequest.mockImplementation(() => createRequestHarness((handlers) => {
       handlers.timeout?.();
