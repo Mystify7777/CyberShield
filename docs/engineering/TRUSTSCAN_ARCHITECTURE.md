@@ -63,7 +63,7 @@
 - per-user and per-IP throttling
 - process-level scan and outbound concurrency limits
 - aggregate and per-signal network deadlines
-- auditable policy gate before completion-path execution
+- auditable policy gate before background execution
 - transient lookup failures produce unavailable evidence rather than malicious verdicts
 
 ## Runtime Defaults
