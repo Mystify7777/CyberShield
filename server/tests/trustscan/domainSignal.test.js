@@ -131,7 +131,7 @@ describe("checkDomainSignals", () => {
   });
 
   it("propagates parent abort as a timeout and cancels the resolver", async () => {
-    const resolver = mocks.Resolver.mock.results[0].value;
+    const resolver = mocks.resolver;
     const controller = new AbortController();
 
     let rejectResolve4;
