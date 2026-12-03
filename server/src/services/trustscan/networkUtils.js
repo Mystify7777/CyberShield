@@ -271,7 +271,8 @@ export const fetchJsonWithBounds = async (
     const text = await readResponseTextWithLimit(response, maxResponseBytes);
 
     return {
-      ...response,
+      ok: response.ok,
+      status: response.status,
       json: async () => JSON.parse(text)
     };
   } finally {
