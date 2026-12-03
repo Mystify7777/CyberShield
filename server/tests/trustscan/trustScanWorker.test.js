@@ -42,12 +42,15 @@ import {
 } from "../../src/services/trustscan/trustScanWorker.js";
 
 const queryResult = (value) => ({
+  select: vi.fn().mockReturnThis(),
+  sort: vi.fn().mockReturnThis(),
+  limit: vi.fn().mockReturnThis(),
   lean: vi.fn().mockResolvedValue(value)
 });
 
 describe("TrustScan worker", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
 
     mocks.buildTrustScanReportPayload.mockResolvedValue({
       jobId: "job_1",
