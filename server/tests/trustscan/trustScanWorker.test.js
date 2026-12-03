@@ -219,7 +219,7 @@ describe("TrustScan worker", () => {
     });
 
     await expect(processTrustScanJob("job_lost_lease")).rejects.toThrow(
-      "TrustScan job ownership lost before completion"
+      "TrustScan job completion transition failed"
     );
 
     expect(mocks.jobFindOneAndUpdate.mock.calls[1][0]).toEqual({
@@ -263,8 +263,6 @@ describe("TrustScan worker", () => {
   });
 
   it("reconciles a persisted report after completion transition failure", async () => {
-    vi.useFakeTimers();
-
     const firstJob = {
       _id: "job_reconcile",
       status: "running",
@@ -315,7 +313,6 @@ describe("TrustScan worker", () => {
     expect(mocks.reportFindOneAndUpdate).toHaveBeenCalledTimes(1);
     expect(mocks.jobFindOneAndUpdate).toHaveBeenCalledTimes(5);
 
-    vi.useRealTimers();
   });
 
   it("preserves the original execution error when failure-state persistence fails", async () => {
