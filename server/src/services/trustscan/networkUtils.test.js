@@ -29,7 +29,7 @@ describe("TrustScan network bounds", () => {
     cleanup();
   });
 
-  it("bounds concurrent work with the semaphore", async () => {
+  it("bounds concurrent work and reports the real active count", async () => {
     const semaphore = new AsyncSemaphore(1);
     let active = 0;
     let peak = 0;
@@ -38,6 +38,7 @@ describe("TrustScan network bounds", () => {
       const release = await semaphore.acquire();
       active += 1;
       peak = Math.max(peak, active);
+      expect(semaphore.activeCount).toBe(1);
 
       await new Promise((resolve) => setTimeout(resolve, delayMs));
 
@@ -45,9 +46,158 @@ describe("TrustScan network bounds", () => {
       release();
     };
 
-    await Promise.all([work(20), work(20), work(20)]);
+    const promise = Promise.all([work(20), work(20), work(20)]);
+
+    expect(semaphore.activeCount).toBe(1);
+    expect(semaphore.queuedCount).toBe(2);
+
+    await promise;
 
     expect(peak).toBe(1);
+    expect(semaphore.activeCount).toBe(0);
+    expect(semaphore.queuedCount).toBe(0);
+  });
+
+  it("aborts a waiter before it acquires a slot", async () => {
+    const semaphore = new AsyncSemaphore(1);
+    const release = await semaphore.acquire();
+    const controller = new AbortController();
+
+    const queued = semaphore.acquire(controller.signal);
+    controller.abort(new TrustScanAbortError("queued cancellation"));
+
+    await expect(queued).rejects.toMatchObject({
+      code: "ERR_TRUSTSCAN_ABORTED"
+    });
+
+    expect(semaphore.activeCount).toBe(1);
+    expect(semaphore.queuedCount).toBe(0);
+
+    release();
+    expect(semaphore.activeCount).toBe(0);
+  });
+
+  it("handles release racing with queued cancellation without exceeding capacity", async () => {
+    const semaphore = new AsyncSemaphore(1);
+    const release = await semaphore.acquire();
+    const controller = new AbortController();
+
+    const queued = semaphore.acquire(controller.signal);
+
+    release();
+    controller.abort(new TrustScanAbortError("cancelled after release"));
+
+    await expect(queued).resolves.toBeTypeOf("function");
+
+    const queuedRelease = await queued;
+    expect(semaphore.activeCount).toBe(1);
+
+    queuedRelease();
+    queuedRelease();
+
+    expect(semaphore.activeCount).toBe(0);
+    expect(semaphore.queuedCount).toBe(0);
+
+    const nextRelease = await semaphore.acquire();
+    expect(semaphore.activeCount).toBe(1);
+    nextRelease();
+    expect(semaphore.activeCount).toBe(0);
+  });
+
+  it("does not let repeated release increase capacity", async () => {
+    const semaphore = new AsyncSemaphore(1);
+    const release = await semaphore.acquire();
+
+    release();
+    release();
+
+    const first = await semaphore.acquire();
+    expect(semaphore.activeCount).toBe(1);
+
+    const secondAcquire = semaphore.acquire();
+    let settled = false;
+    secondAcquire.then(() => {
+      settled = true;
+    });
+
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    first();
+    await secondAcquire;
+
+    expect(semaphore.activeCount).toBe(1);
+  });
+
+  it("holds the outbound slot until a response body is fully consumed", async () => {
+    const semaphore = new AsyncSemaphore(1);
+    const firstReader = {
+      read: vi.fn()
+        .mockResolvedValueOnce({ done: false, value: new TextEncoder().encode("first") })
+        .mockResolvedValueOnce({ done: true, value: undefined }),
+      cancel: vi.fn().mockResolvedValue(undefined),
+      releaseLock: vi.fn()
+    };
+    const secondReader = {
+      read: vi.fn().mockResolvedValueOnce({ done: true, value: undefined }),
+      cancel: vi.fn().mockResolvedValue(undefined),
+      releaseLock: vi.fn()
+    };
+
+    let activeBodies = 0;
+    let peakBodies = 0;
+
+    const run = async (reader, delayMs = 0) => {
+      const release = await semaphore.acquire();
+      activeBodies += 1;
+      peakBodies = Math.max(peakBodies, activeBodies);
+
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      await reader.read();
+      activeBodies -= 1;
+      release();
+    };
+
+    const first = run(firstReader, 20);
+    const second = run(secondReader);
+
+    await Promise.all([first, second]);
+
+    expect(peakBodies).toBe(1);
+    expect(firstReader.read).toHaveBeenCalled();
+    expect(secondReader.read).toHaveBeenCalled();
+  });
+
+  it("aborts response-body reading and cancels the reader", async () => {
+    const controller = new AbortController();
+    let readPending = true;
+
+    const reader = {
+      read: vi.fn(() => new Promise(() => {})),
+      cancel: vi.fn().mockImplementation(async () => {
+        readPending = false;
+      }),
+      releaseLock: vi.fn()
+    };
+
+    const response = {
+      headers: { get: () => null },
+      body: { getReader: () => reader }
+    };
+
+    const promise = import("./networkUtils.js").then(({ readResponseTextWithLimit }) =>
+      readResponseTextWithLimit(response, 1024, controller.signal)
+    );
+
+    controller.abort(new TrustScanAbortError("body cancelled"));
+
+    await expect(promise).rejects.toMatchObject({
+      code: "ERR_TRUSTSCAN_ABORTED"
+    });
+
+    expect(reader.cancel).toHaveBeenCalledTimes(1);
+    expect(readPending).toBe(false);
+    expect(reader.releaseLock).toHaveBeenCalledTimes(1);
   });
 
   it("rejects oversized fetch responses before JSON parsing", async () => {
