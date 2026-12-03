@@ -89,6 +89,21 @@ describe("checkSecurityHeaders", () => {
     });
   });
 
+  it("does not wait for target validation after the aggregate scan signal aborts", async () => {
+    const controller = new AbortController();
+
+    mocks.validateTarget.mockImplementation(() => new Promise(() => {}));
+
+    const promise = checkSecurityHeaders("https://example.com", controller.signal);
+    setTimeout(() => controller.abort(), 10);
+
+    const result = await promise;
+
+    expect(result.reason).toBe("timeout");
+    expect(result.error).toBe("TrustScan operation aborted");
+    expect(mocks.httpsRequest).not.toHaveBeenCalled();
+  });
+
   it("returns strong result when HEAD provides key headers", async () => {
     mocks.httpsRequest.mockImplementation((options, callback) => createRequestHarness(() => {
       callback(buildResponse({
