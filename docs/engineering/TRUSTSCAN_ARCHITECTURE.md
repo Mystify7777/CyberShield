@@ -2,12 +2,12 @@
 
 ## Pipeline Overview
 1. URL Input
-2. Normalize
-3. Create Job
-4. Poll Job Status
-5. Completion Path Runs Passive Checks
-6. Store Results
-7. AI Summary and Report Rendering
+2. Normalize and validate target
+3. Create queued Job
+4. Background Worker claims and executes Job
+5. Persist report idempotently
+6. Mark Job completed only after report persistence succeeds
+7. Poll Job Status and retrieve persisted Report
 
 ## Component Responsibilities
 
@@ -20,12 +20,12 @@
 ### Backend API
 - validates request and enforces rate limits
 - normalizes URL and creates job record
-- advances job state during status polling and materializes reports on completion
+- creates queued jobs and exposes read-only job/report status
 - exposes job status, report retrieval, and public read-only report APIs
 - enforces access control and policy checks
 
 ### TrustScan Execution Layer
-- runs passive checks (DNS, TLS, headers, reputation) in the completion path
+- runs passive checks (DNS, TLS, headers, reputation) in the background worker
 - enforces a process-level scan concurrency limit
 - enforces a shared outbound-operation concurrency limit
 - applies per-operation deadlines and one aggregate scan deadline
@@ -33,11 +33,12 @@
 - bounds external response bodies before JSON parsing
 - records per-signal latency and failure category in scan evidence
 - writes factor results, scan evidence, and metadata into the report payload
-- caches repeated report payloads by normalized URL for short-term reuse
+- caches short-lived signal results by normalized URL; cache entries are never treated as proof that a job's report was persisted
 
-### AI Service
-- converts factor payload into readable summary
-- returns concise explanation and confidence framing
+### Summary Service
+- builds the deterministic readable summary locally from persisted factor inputs
+- does not call an external AI service in the TrustScan report path
+- summary and confidence are persisted as part of the same report artifact
 
 ### Data Layer
 - trustscan_jobs: lifecycle state and progress markers
@@ -45,7 +46,15 @@
 - optional cache (Redis planned) for hot lookups and throttling support
 
 ## Reliability Considerations
-- idempotent job creation by request fingerprint
+- atomic job claiming uses a per-attempt lease token
+- lease heartbeats prevent healthy long-running jobs from being reclaimed as stale
+- ownership-checked completion/failure transitions prevent a replaced worker from changing lifecycle state
+- unique report index on jobId prevents duplicate persisted reports
+- idempotent report upsert allows safe worker retries
+- persisted reports are reconciled before retry execution
+- queued/running/failed jobs are recovered on process restart
+- bounded recovery batches and dispatch concurrency prevent backlog fan-out
+- periodic recovery plus durable retry wakeups prevent future retries from disappearing after restart
 - retries for transient external lookup failures
 - per-check timeout guards plus a scan-level deadline
 - bounded outbound concurrency to protect sockets, DNS, and upstream quotas
@@ -59,7 +68,7 @@
 - per-user and per-IP throttling
 - process-level scan and outbound concurrency limits
 - aggregate and per-signal network deadlines
-- auditable policy gate before completion-path execution
+- auditable policy gate before background execution
 - transient lookup failures produce unavailable evidence rather than malicious verdicts
 
 ## Runtime Defaults

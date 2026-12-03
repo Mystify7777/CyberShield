@@ -38,10 +38,21 @@ Responsibilities:
 ## TrustScan Worker
 
 Status:
-- current implementation is controller-driven during TrustScan status polling; dedicated worker remains planned
+- implemented as a background worker service invoked from the TrustScan job lifecycle
+- jobs are persisted before execution and claimed atomically with a per-attempt lease token
+- lease heartbeats keep active jobs from being reclaimed as stale
+- status polling is read-only
 
 Responsibilities:
+- claim queued/retryable jobs with ownership-checked lifecycle transitions
+- recover persisted reports without rerunning scanners
+- schedule retries durably across process restarts
+- bound recovery and dispatch concurrency
 - run passive URL checks (TLS, DNS, headers, reputation)
+- persist exactly one report per job through an idempotent upsert
+- mark jobs completed only after a report exists
+- mark execution/persistence failures as failed with bounded retries
+- recover queued and stale running jobs after process restart
 - persist factor evidence, scan metadata, and summary payloads
 - cache repeated normalized URL scans for short windows
 - keep completion behavior aligned with the public report route and history views
@@ -80,8 +91,8 @@ Client UI
   -> Express API
      -> MongoDB
      -> FastAPI AI
-     -> Queue (planned)
-        -> TrustScan Worker (planned)
+     -> TrustScan Worker
+        -> Queue (planned for distributed scaling)
 ```
 
 ## Reliability Principles

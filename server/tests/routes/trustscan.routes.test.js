@@ -16,7 +16,8 @@ const mocks = vi.hoisted(() => ({
   runSslTlsCheck: vi.fn(),
   checkSecurityHeaders: vi.fn(),
   checkDomainSignals: vi.fn(),
-  checkReputationSignals: vi.fn()
+  checkReputationSignals: vi.fn(),
+  enqueueTrustScanJob: vi.fn()
 }));
 
 vi.mock("jsonwebtoken", () => ({
@@ -53,6 +54,10 @@ vi.mock("../../src/services/trustScanSignals.js", () => ({
   checkDomainSignals: mocks.checkDomainSignals,
   checkReputationSignals: mocks.checkReputationSignals,
   runSslTlsCheck: mocks.runSslTlsCheck
+}));
+
+vi.mock("../../src/services/trustscan/trustScanWorker.js", () => ({
+  enqueueTrustScanJob: mocks.enqueueTrustScanJob
 }));
 
 import trustScanRoutes from "../../src/routes/trustScanRoutes.js";
@@ -274,7 +279,8 @@ describe("TrustScan Routes", () => {
     it("returns 201 and job payload for authenticated valid URL", async () => {
       mocks.jobCreate.mockResolvedValue({
         _id: "job_1",
-        status: "running",
+        status: "queued",
+        leaseToken: "secret-lease-token",
         url: "https://example.com/",
         normalizedDomain: "example.com"
       });
@@ -288,11 +294,29 @@ describe("TrustScan Routes", () => {
       expect(res.body.success).toBe(true);
       expect(res.body.data).toMatchObject({
         jobId: "job_1",
-        status: "running",
+        status: "queued",
         url: "https://example.com/",
         normalizedDomain: "example.com"
       });
       expect(typeof res.body.data.etaSeconds).toBe("number");
+      expect(mocks.enqueueTrustScanJob).toHaveBeenCalledWith("job_1");
+    });
+
+    it("returns 409 when the active-job unique index rejects a duplicate", async () => {
+      mocks.jobFindOne.mockResolvedValue(null);
+      mocks.jobCreate.mockRejectedValue(
+        Object.assign(new Error("duplicate active scan"), { code: 11000 })
+      );
+
+      const res = await request(app)
+        .post("/api/trustscan")
+        .set(authHeader())
+        .send({ url: "example.com" });
+
+      expect(res.status).toBe(409);
+      expect(res.body.success).toBe(false);
+      expect(res.body.message).toBe("A scan for this URL is already in progress");
+      expect(mocks.enqueueTrustScanJob).not.toHaveBeenCalled();
     });
 
     it("returns 401 without token", async () => {
@@ -343,7 +367,11 @@ describe("TrustScan Routes", () => {
         }))
       };
 
-      mocks.jobFindOne.mockResolvedValue(runningJob);
+      mocks.jobFindOne.mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockResolvedValue(runningJob)
+      });
+      mocks.reportFindOne.mockReturnValue({ lean: vi.fn().mockResolvedValue(null) });
 
       const res = await request(app)
         .get("/api/trustscan/job_running")
@@ -369,15 +397,16 @@ describe("TrustScan Routes", () => {
       };
 
       const report = {
-        toObject: vi.fn(() => ({
-          jobId: "job_completed",
-          score: 86,
-          verdict: "SAFE"
-        }))
+        jobId: "job_completed",
+        score: 86,
+        verdict: "SAFE"
       };
 
-      mocks.jobFindOne.mockResolvedValue(completedJob);
-      mocks.reportFindOne.mockResolvedValue(report);
+      mocks.jobFindOne.mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockResolvedValue(completedJob)
+      });
+      mocks.reportFindOne.mockReturnValue({ lean: vi.fn().mockResolvedValue(report) });
 
       const res = await request(app)
         .get("/api/trustscan/job_completed")
@@ -394,7 +423,10 @@ describe("TrustScan Routes", () => {
     });
 
     it("returns 404 when job is not found for current user", async () => {
-      mocks.jobFindOne.mockResolvedValue(null);
+      mocks.jobFindOne.mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockResolvedValue(null)
+      });
 
       const res = await request(app)
         .get("/api/trustscan/unknown")
@@ -406,7 +438,10 @@ describe("TrustScan Routes", () => {
     });
 
     it("handles bad id errors cleanly", async () => {
-      mocks.jobFindOne.mockRejectedValue(new Error("Cast to ObjectId failed"));
+      mocks.jobFindOne.mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockRejectedValue(new Error("Cast to ObjectId failed"))
+      });
 
       const res = await request(app)
         .get("/api/trustscan/not-a-valid-id")
@@ -414,7 +449,7 @@ describe("TrustScan Routes", () => {
 
       expect(res.status).toBe(500);
       expect(res.body.success).toBe(false);
-      expect(res.body.message).toBe("Cast to ObjectId failed");
+      expect(res.body.message).toBe("Unable to retrieve TrustScan status");
     });
   });
 
@@ -464,145 +499,42 @@ describe("TrustScan Routes", () => {
     });
   });
 
-  describe("TrustScan cache behavior", () => {
-    let currentNow;
-
-    const createJob = (overrides = {}) => ({
-      _id: overrides._id || "job_1",
-      userId,
-      status: overrides.status || "running",
-      url: overrides.url || "https://example.com/",
-      normalizedDomain: overrides.normalizedDomain || "example.com",
-      startedAt: overrides.startedAt || new Date(currentNow - 5000),
-      save: vi.fn().mockResolvedValue(true),
-      toObject: vi.fn(function toObject() {
-        return {
-          _id: this._id,
-          userId: this.userId,
-          status: this.status,
-          url: this.url,
-          normalizedDomain: this.normalizedDomain,
-          startedAt: this.startedAt,
-          completedAt: this.completedAt || null
-        };
-      })
-    });
-
-    const makeReport = (jobId, url, normalizedDomain) => ({
-      toObject: vi.fn(() => ({
-        jobId,
+  describe("GET /api/trustscan/:id read-only behavior", () => {
+    it("does not execute signals or mutate jobs while polling", async () => {
+      const job = {
+        _id: "job_read_only",
         userId,
-        url,
-        normalizedDomain,
-        score: 86,
-        verdict: "SAFE",
-        confidence: "High",
-        summary: "Stable report",
-        factors: [
-          { key: "ssl", label: "Transport Security", impact: 15, status: "pass", reason: "success", detail: "TLS ok" }
-        ],
-        scanDurationMs: 120,
-        scanEvidence: [],
-        scanMetadata: {}
-      }))
-    });
-
-    beforeEach(() => {
-      currentNow = Date.parse("2026-04-23T12:00:00.000Z");
-      mocks.reportCreate.mockImplementation(async (payload) => makeReport(payload.jobId, payload.url, payload.normalizedDomain));
-      vi.spyOn(Date, "now").mockImplementation(() => currentNow);
-    });
-
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
-
-    it("returns cached results for a repeated scan within the TTL", async () => {
-      const jobs = new Map([
-        ["job_cache_1", createJob({ _id: "job_cache_1", url: "https://example.com/", normalizedDomain: "example.com" })],
-        ["job_cache_2", createJob({ _id: "job_cache_2", url: "https://example.com/", normalizedDomain: "example.com" })]
-      ]);
-
-      mocks.jobFindOne.mockImplementation(async ({ _id }) => jobs.get(_id) || null);
-
-      const firstResponse = await request(app)
-        .get("/api/trustscan/job_cache_1")
-        .set(authHeader());
-
-      const secondResponse = await request(app)
-        .get("/api/trustscan/job_cache_2")
-        .set(authHeader());
-
-      expect(firstResponse.status).toBe(200);
-      expect(secondResponse.status).toBe(200);
-      expect(mocks.runSslTlsCheck).toHaveBeenCalledTimes(1);
-      expect(mocks.checkSecurityHeaders).toHaveBeenCalledTimes(1);
-      expect(mocks.checkDomainSignals).toHaveBeenCalledTimes(1);
-      expect(mocks.checkReputationSignals).toHaveBeenCalledTimes(1);
-      expect(firstResponse.body.data.report).toMatchObject({
-        jobId: "job_cache_1",
+        status: "queued",
+        leaseToken: "secret-lease-token",
         url: "https://example.com/",
-        normalizedDomain: "example.com",
-        score: 86,
-        verdict: "SAFE"
+        normalizedDomain: "example.com"
+      };
+
+      mocks.jobFindOne.mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockResolvedValue(job)
       });
-      expect(secondResponse.body.data.report).toMatchObject({
-        jobId: "job_cache_2",
-        url: "https://example.com/",
-        normalizedDomain: "example.com",
-        score: 86,
-        verdict: "SAFE"
+      mocks.reportFindOne.mockReturnValue({
+        lean: vi.fn().mockResolvedValue(null)
       });
-      expect(secondResponse.body.data.report.summary).toBe(firstResponse.body.data.report.summary);
-    });
 
-    it("recomputes after the cache expires", async () => {
-      const jobs = new Map([
-        ["job_expiry_1", createJob({ _id: "job_expiry_1", url: "https://expiry-cache.example.org/", normalizedDomain: "expiry-cache.example.org" })],
-        ["job_expiry_2", createJob({ _id: "job_expiry_2", url: "https://expiry-cache.example.org/", normalizedDomain: "expiry-cache.example.org" })]
-      ]);
-
-      mocks.jobFindOne.mockImplementation(async ({ _id }) => jobs.get(_id) || null);
-
-      await request(app)
-        .get("/api/trustscan/job_expiry_1")
+      const res = await request(app)
+        .get("/api/trustscan/job_read_only")
         .set(authHeader());
 
-      currentNow += 10 * 60 * 1000 + 1;
-
-      await request(app)
-        .get("/api/trustscan/job_expiry_2")
-        .set(authHeader());
-
-      expect(mocks.runSslTlsCheck).toHaveBeenCalledTimes(2);
-      expect(mocks.checkSecurityHeaders).toHaveBeenCalledTimes(2);
-      expect(mocks.checkDomainSignals).toHaveBeenCalledTimes(2);
-      expect(mocks.checkReputationSignals).toHaveBeenCalledTimes(2);
-      expect(mocks.reportCreate).toHaveBeenCalledTimes(2);
-    });
-
-    it("misses the cache for a different domain", async () => {
-      const jobs = new Map([
-        ["job_domain_1", createJob({ _id: "job_domain_1", url: "https://domain-miss-one.example.net/", normalizedDomain: "domain-miss-one.example.net" })],
-        ["job_domain_2", createJob({ _id: "job_domain_2", url: "https://domain-miss-two.example.net/", normalizedDomain: "domain-miss-two.example.net" })]
-      ]);
-
-      mocks.jobFindOne.mockImplementation(async ({ _id }) => jobs.get(_id) || null);
-
-      const firstResponse = await request(app)
-        .get("/api/trustscan/job_domain_1")
-        .set(authHeader());
-
-      const secondResponse = await request(app)
-        .get("/api/trustscan/job_domain_2")
-        .set(authHeader());
-
-      expect(mocks.runSslTlsCheck).toHaveBeenCalledTimes(2);
-      expect(mocks.checkSecurityHeaders).toHaveBeenCalledTimes(2);
-      expect(mocks.checkDomainSignals).toHaveBeenCalledTimes(2);
-      expect(mocks.checkReputationSignals).toHaveBeenCalledTimes(2);
-      expect(firstResponse.body.data.report.url).toBe("https://domain-miss-one.example.net/");
-      expect(secondResponse.body.data.report.url).toBe("https://domain-miss-two.example.net/");
+      expect(res.status).toBe(200);
+      expect(res.body.data.job).toMatchObject({
+        _id: "job_read_only",
+        status: "queued"
+      });
+      expect(res.body.data.report).toBeNull();
+      expect(mocks.jobFindOne.mock.results[0].value.select).toHaveBeenCalledWith("-leaseToken");
+      expect(mocks.runSslTlsCheck).not.toHaveBeenCalled();
+      expect(mocks.checkSecurityHeaders).not.toHaveBeenCalled();
+      expect(mocks.checkDomainSignals).not.toHaveBeenCalled();
+      expect(mocks.checkReputationSignals).not.toHaveBeenCalled();
+      expect(mocks.jobCreate).not.toHaveBeenCalled();
     });
   });
+
 });

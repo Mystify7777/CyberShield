@@ -5,8 +5,7 @@ const trustScanReportSchema = new mongoose.Schema(
     jobId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "TrustScanJob",
-      required: true,
-      index: true
+      required: true
     },
     userId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -83,5 +82,7 @@ const trustScanReportSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+trustScanReportSchema.index({ jobId: 1 }, { unique: true });
 
 export default mongoose.model("TrustScanReport", trustScanReportSchema);
