@@ -33,6 +33,11 @@ const trustScanJobSchema = new mongoose.Schema(
       default: null,
       index: true
     },
+    leaseToken: {
+      type: String,
+      default: null,
+      select: false
+    },
     startedAt: {
       type: Date,
       default: null
@@ -47,6 +52,16 @@ const trustScanJobSchema = new mongoose.Schema(
     }
   },
   { timestamps: true }
+);
+
+trustScanJobSchema.index(
+  { userId: 1, normalizedDomain: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: { $in: ["queued", "running"] }
+    }
+  }
 );
 
 export default mongoose.model("TrustScanJob", trustScanJobSchema);
