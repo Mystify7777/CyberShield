@@ -110,7 +110,7 @@ describe("checkDomainSignals", () => {
   });
 
   it("keeps MX/NS optional when lookup succeeds", async () => {
-    const resolver = mocks.Resolver.mock.results[0].value;
+    const resolver = mocks.resolver;
     resolver.resolve4.mockResolvedValue(["8.8.8.8"]);
     resolver.resolve6.mockResolvedValue([]);
     resolver.resolveMx.mockResolvedValue([]);
