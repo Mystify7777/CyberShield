@@ -196,6 +196,10 @@ describe("TrustScan worker", () => {
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(null);
     mocks.reportFindOne.mockReturnValue(queryResult(null));
+    mocks.reportFindOneAndUpdate.mockResolvedValue({
+      _id: "report_1",
+      jobId: "job_lost_lease"
+    });
     mocks.jobFindOne
       .mockReturnValueOnce(queryResult({ _id: "job_lost_lease", status: "running" }))
       .mockReturnValueOnce(queryResult(null));
