@@ -161,7 +161,9 @@ export const getTrustScanById = asyncHandler(async (req, res) => {
     const job = await TrustScanJob.findOne({
       _id: req.params.id,
       userId: req.user._id
-    }).lean();
+    })
+      .select("-leaseToken")
+      .lean();
 
     if (!job) {
       return sendError(res, 404, "TrustScan job not found");
