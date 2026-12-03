@@ -85,6 +85,9 @@ export const buildDomainFactor = (domain) => {
   const nameserverText = domain.nameservers > 0
     ? `${domain.nameservers} nameserver${domain.nameservers === 1 ? "" : "s"}`
     : "No nameservers detected";
+  const ageEvidenceText = domain.ageReason && domain.ageReason !== "success"
+    ? `Domain age evidence unavailable (${domain.ageReason}).`
+    : "";
 
   let status = "pass";
   if (domain.grade === "Broken") {
@@ -101,10 +104,11 @@ export const buildDomainFactor = (domain) => {
     impact: domain.scoreDelta,
     status,
     reason: domain.reason || "success",
-    detail: `${resolvesText}. ${mxText}. ${nameserverText}. ${ageText}.`,
+    detail: `${resolvesText}. ${mxText}. ${nameserverText}. ${ageText}. ${ageEvidenceText}`.trim(),
     resolves: domain.resolves,
     mx: domain.mx,
     ageDays: domain.ageDays,
+    ageReason: domain.ageReason || "not_found",
     nameservers: domain.nameservers,
     grade: domain.grade,
     checkedDomain: domain.checkedDomain
