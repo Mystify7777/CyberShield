@@ -38,10 +38,17 @@ Responsibilities:
 ## TrustScan Worker
 
 Status:
-- current implementation is controller-driven during TrustScan status polling; dedicated worker remains planned
+- implemented as a background worker service invoked from the TrustScan job lifecycle
+- jobs are persisted before execution and claimed atomically
+- status polling is read-only
 
 Responsibilities:
+- claim queued/retryable jobs without duplicate execution
 - run passive URL checks (TLS, DNS, headers, reputation)
+- persist exactly one report per job through an idempotent upsert
+- mark jobs completed only after a report exists
+- mark execution/persistence failures as failed with bounded retries
+- recover queued and stale running jobs after process restart
 - persist factor evidence, scan metadata, and summary payloads
 - cache repeated normalized URL scans for short windows
 - keep completion behavior aligned with the public report route and history views
