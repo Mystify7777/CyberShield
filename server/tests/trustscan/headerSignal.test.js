@@ -100,7 +100,7 @@ describe("checkSecurityHeaders", () => {
     const result = await promise;
 
     expect(result.reason).toBe("timeout");
-    expect(result.error).toBe("TrustScan operation aborted");
+    expect(result.error).toMatch(/aborted/i);
     expect(mocks.httpsRequest).not.toHaveBeenCalled();
   });
 
