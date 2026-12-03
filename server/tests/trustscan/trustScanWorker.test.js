@@ -263,6 +263,8 @@ describe("TrustScan worker", () => {
   });
 
   it("reconciles a persisted report after completion transition failure", async () => {
+    vi.useFakeTimers();
+
     const firstJob = {
       _id: "job_reconcile",
       status: "running",
@@ -312,6 +314,8 @@ describe("TrustScan worker", () => {
     expect(mocks.buildTrustScanReportPayload).toHaveBeenCalledTimes(1);
     expect(mocks.reportFindOneAndUpdate).toHaveBeenCalledTimes(1);
     expect(mocks.jobFindOneAndUpdate).toHaveBeenCalledTimes(5);
+
+    vi.useRealTimers();
   });
 
   it("preserves the original execution error when failure-state persistence fails", async () => {
