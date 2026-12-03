@@ -9,14 +9,20 @@ const DNS_TIMEOUT_MS = 3500;
 const NX_DOMAIN_ERROR_CODES = new Set(["ENOTFOUND", "ENODATA", "EAI_NONAME"]);
 const NO_DATA_ERROR_CODES = new Set(["ENODATA", "EAI_NODATA", "EAI_NONAME"]);
 
-const getAbortReason = (signal) => (
-  signal?.reason instanceof Error
-    ? signal.reason
-    : Object.assign(new Error("TrustScan operation aborted"), {
-      name: "AbortError",
-      code: "ERR_TRUSTSCAN_ABORTED"
-    })
-);
+const getAbortReason = (signal) => {
+  const reason = signal?.reason;
+
+  if (reason?.code === "ERR_TRUSTSCAN_ABORTED" || reason?.name === "AbortError") {
+    return reason;
+  }
+
+  return Object.assign(new Error(
+    reason?.message || "TrustScan operation aborted"
+  ), {
+    name: "AbortError",
+    code: "ERR_TRUSTSCAN_ABORTED"
+  });
+};
 
 const withCancellableResolver = async (operation, signal) => {
   const resolver = new Resolver({
