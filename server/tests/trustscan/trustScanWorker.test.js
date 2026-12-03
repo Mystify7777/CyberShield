@@ -24,6 +24,10 @@ vi.mock("../../src/models/TrustScanReport.js", () => ({
   }
 }));
 
+vi.mock("../../src/services/trustscan/constants.js", () => ({
+  MOCK_SCAN_DURATION_MS: 0
+}));
+
 vi.mock("../../src/services/trustscan/reportBuilder.js", () => ({
   buildTrustScanReportPayload: mocks.buildTrustScanReportPayload
 }));
