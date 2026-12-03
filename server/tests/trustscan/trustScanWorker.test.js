@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   jobFindOneAndUpdate: vi.fn(),
   jobFindById: vi.fn(),
+  jobFindOne: vi.fn(),
   jobFind: vi.fn(),
+  jobUpdateOne: vi.fn(),
   reportFindOneAndUpdate: vi.fn(),
   reportFindOne: vi.fn(),
   buildTrustScanReportPayload: vi.fn()
@@ -13,7 +15,9 @@ vi.mock("../../src/models/TrustScanJob.js", () => ({
   default: {
     findOneAndUpdate: mocks.jobFindOneAndUpdate,
     findById: mocks.jobFindById,
-    find: mocks.jobFind
+    findOne: mocks.jobFindOne,
+    find: mocks.jobFind,
+    updateOne: mocks.jobUpdateOne
   }
 }));
 
@@ -37,9 +41,14 @@ import {
   recoverPendingTrustScanJobs
 } from "../../src/services/trustscan/trustScanWorker.js";
 
+const queryResult = (value) => ({
+  lean: vi.fn().mockResolvedValue(value)
+});
+
 describe("TrustScan worker", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+
     mocks.buildTrustScanReportPayload.mockResolvedValue({
       jobId: "job_1",
       userId: "user_1",
@@ -54,23 +63,26 @@ describe("TrustScan worker", () => {
       scanEvidence: [],
       scanMetadata: {}
     });
+
+    mocks.reportFindOne.mockReturnValue(queryResult(null));
+    mocks.jobFindOne.mockReturnValue(queryResult({ _id: "job_1", status: "running" }));
   });
 
   it("atomically claims a queued job before executing it", async () => {
     const job = {
       _id: "job_1",
       status: "running",
-      attempts: 1
+      attempts: 1,
+      leaseToken: "lease-1"
     };
 
-    mocks.jobFindOneAndUpdate.mockResolvedValue(job);
+    mocks.jobFindOneAndUpdate
+      .mockResolvedValueOnce(job)
+      .mockResolvedValueOnce({ _id: "job_1", status: "completed" });
     mocks.reportFindOneAndUpdate.mockResolvedValue({
       _id: "report_1",
       jobId: "job_1"
     });
-    mocks.jobFindOneAndUpdate
-      .mockResolvedValueOnce(job)
-      .mockResolvedValueOnce({ _id: "job_1", status: "completed" });
 
     await processTrustScanJob("job_1");
 
@@ -78,6 +90,10 @@ describe("TrustScan worker", () => {
     expect(mocks.jobFindOneAndUpdate.mock.calls[0][0]).toEqual({
       _id: "job_1",
       $or: expect.any(Array)
+    });
+    expect(mocks.jobFindOneAndUpdate.mock.calls[0][1].$set).toMatchObject({
+      status: "running",
+      leaseToken: expect.any(String)
     });
     expect(mocks.buildTrustScanReportPayload).toHaveBeenCalledWith(job);
     expect(mocks.reportFindOneAndUpdate).toHaveBeenCalledWith(
@@ -88,19 +104,30 @@ describe("TrustScan worker", () => {
         returnDocument: "after"
       })
     );
+
+    expect(mocks.jobFindOneAndUpdate.mock.calls[1][0]).toEqual({
+      _id: "job_1",
+      status: "running",
+      leaseToken: "lease-1"
+    });
   });
 
   it("allows only one concurrent worker to claim a job", async () => {
     const claimedJob = {
       _id: "job_concurrent",
       status: "running",
-      attempts: 1
+      attempts: 1,
+      leaseToken: "lease-1"
     };
 
     mocks.jobFindOneAndUpdate
       .mockResolvedValueOnce(claimedJob)
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ _id: "job_concurrent", status: "completed" });
+    mocks.reportFindOne.mockReturnValue(queryResult(null));
+    mocks.jobFindOne.mockReturnValue(
+      queryResult({ _id: "job_concurrent", status: "running" })
+    );
     mocks.reportFindOneAndUpdate.mockResolvedValue({
       _id: "report_1",
       jobId: "job_concurrent"
@@ -125,11 +152,85 @@ describe("TrustScan worker", () => {
     expect(mocks.reportFindOneAndUpdate).not.toHaveBeenCalled();
   });
 
+  it("completes a claimed job from an existing report without rerunning scanners", async () => {
+    const job = {
+      _id: "job_recovered",
+      status: "running",
+      attempts: 2,
+      leaseToken: "lease-recovery"
+    };
+
+    mocks.jobFindOneAndUpdate.mockResolvedValueOnce(job).mockResolvedValueOnce({
+      _id: "job_recovered",
+      status: "completed"
+    });
+    mocks.reportFindOne.mockReturnValue(
+      queryResult({ _id: "report_1", jobId: "job_recovered" })
+    );
+
+    const result = await processTrustScanJob("job_recovered");
+
+    expect(result).toMatchObject({ jobId: "job_recovered" });
+    expect(mocks.buildTrustScanReportPayload).not.toHaveBeenCalled();
+    expect(mocks.reportFindOneAndUpdate).not.toHaveBeenCalled();
+    expect(mocks.jobFindOneAndUpdate.mock.calls[1][0]).toEqual({
+      _id: "job_recovered",
+      status: "running",
+      leaseToken: "lease-recovery"
+    });
+  });
+
+  it("rejects completion when the worker no longer owns the lease", async () => {
+    const job = {
+      _id: "job_lost_lease",
+      status: "running",
+      attempts: 1,
+      leaseToken: "lease-old"
+    };
+
+    mocks.jobFindOneAndUpdate
+      .mockResolvedValueOnce(job)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null);
+    mocks.reportFindOne.mockReturnValue(queryResult(null));
+    mocks.jobFindOne.mockReturnValue(queryResult(null));
+    mocks.buildTrustScanReportPayload.mockResolvedValue({
+      jobId: "job_lost_lease",
+      userId: "user_1",
+      url: "https://example.com/",
+      normalizedDomain: "example.com",
+      score: 90,
+      verdict: "SAFE",
+      confidence: "High",
+      factors: [],
+      summary: "Safe",
+      scanDurationMs: 10,
+      scanEvidence: [],
+      scanMetadata: {}
+    });
+
+    await expect(processTrustScanJob("job_lost_lease")).rejects.toThrow(
+      "TrustScan job ownership lost before completion"
+    );
+
+    expect(mocks.jobFindOneAndUpdate.mock.calls[1][0]).toEqual({
+      _id: "job_lost_lease",
+      status: "running",
+      leaseToken: "lease-old"
+    });
+    expect(mocks.jobFindOneAndUpdate.mock.calls[2][0]).toEqual({
+      _id: "job_lost_lease",
+      status: "running",
+      leaseToken: "lease-old"
+    });
+  });
+
   it("marks the job failed when report persistence fails", async () => {
     const job = {
       _id: "job_persist_failure",
       status: "running",
-      attempts: 1
+      attempts: 1,
+      leaseToken: "lease-persist"
     };
 
     mocks.jobFindOneAndUpdate
@@ -139,57 +240,71 @@ describe("TrustScan worker", () => {
         status: "failed",
         nextAttemptAt: null
       });
-    mocks.reportFindOneAndUpdate.mockRejectedValue(
-      Object.assign(new Error("duplicate report write"), { code: 11000 })
-    );
-    mocks.reportFindOne.mockResolvedValue(null);
-    mocks.jobFindById.mockResolvedValue(job);
+    mocks.reportFindOneAndUpdate.mockRejectedValue(new Error("database unavailable"));
+    mocks.jobFindOne.mockReturnValue(queryResult(job));
 
     await expect(processTrustScanJob("job_persist_failure")).rejects.toThrow(
       "TrustScan report persistence failed"
     );
 
-    expect(mocks.jobFindOneAndUpdate.mock.calls[1][1].$set.status).toBe("failed");
-  });
-
-  it("marks a failed execution without exposing the internal error", async () => {
-    const job = {
-      _id: "job_1",
+    expect(mocks.jobFindOneAndUpdate.mock.calls[1][0]).toEqual({
+      _id: "job_persist_failure",
       status: "running",
-      attempts: 1
-    };
-
-    mocks.jobFindOneAndUpdate
-      .mockResolvedValueOnce(job)
-      .mockResolvedValueOnce({ _id: "job_1", status: "failed", nextAttemptAt: new Date() });
-    mocks.buildTrustScanReportPayload.mockRejectedValue(
-      new Error("socket exploded with credentials")
-    );
-    mocks.jobFindById.mockResolvedValue(job);
-
-    await expect(processTrustScanJob("job_1")).rejects.toThrow(
-      "socket exploded with credentials"
-    );
-
-    const failureUpdate = mocks.jobFindOneAndUpdate.mock.calls[1];
-    expect(failureUpdate[1].$set).toMatchObject({
+      leaseToken: "lease-persist"
+    });
+    expect(mocks.jobFindOneAndUpdate.mock.calls[1][1].$set).toMatchObject({
       status: "failed",
       error: "TrustScan execution failed"
     });
-    expect(failureUpdate[1].$set.error).not.toContain("credentials");
   });
 
-  it("recovers queued and retryable jobs on startup", async () => {
+  it("preserves the original execution error when failure-state persistence fails", async () => {
+    const job = {
+      _id: "job_failure_state",
+      status: "running",
+      attempts: 1,
+      leaseToken: "lease-failure"
+    };
+
+    mocks.jobFindOneAndUpdate.mockResolvedValueOnce(job);
+    mocks.jobFindOne.mockReturnValue(queryResult(job));
+    mocks.jobFindOneAndUpdate.mockRejectedValueOnce(new Error("failure state database unavailable"));
+    mocks.buildTrustScanReportPayload.mockRejectedValue(
+      new Error("socket exploded with credentials")
+    );
+
+    await expect(processTrustScanJob("job_failure_state")).rejects.toThrow(
+      "socket exploded with credentials"
+    );
+  });
+
+  it("recovers queued and future retryable jobs in bounded batches", async () => {
     const jobs = [{ _id: "queued_1" }, { _id: "failed_1" }];
 
-    mocks.jobFind.mockReturnValue({
+    const findChain = {
+      sort: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockReturnThis(),
       select: vi.fn().mockReturnThis(),
       lean: vi.fn().mockResolvedValue(jobs)
-    });
+    };
+
+    mocks.jobFind.mockReturnValue(findChain);
+    mocks.jobFindOne.mockReturnValue(
+      queryResult({
+        _id: "future_retry",
+        nextAttemptAt: new Date(Date.now() + 60_000)
+      })
+    );
 
     const count = await recoverPendingTrustScanJobs();
 
     expect(count).toBe(2);
     expect(mocks.jobFind).toHaveBeenCalledTimes(1);
+    expect(findChain.limit).toHaveBeenCalledWith(25);
+    expect(mocks.jobFindOne).toHaveBeenCalledWith({
+      status: "failed",
+      attempts: { $lt: 3 },
+      nextAttemptAt: { $ne: null }
+    });
   });
 });
