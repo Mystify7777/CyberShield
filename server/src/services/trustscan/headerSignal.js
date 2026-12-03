@@ -23,7 +23,7 @@ const headerWeights = {
 const requestHeaders = async (method, target, redirectCount = 0, signal) => {
   const client = target.protocol === "http:" ? http : https;
 
-  return withOutboundSlot(
+  const response = await withOutboundSlot(
     () => new Promise((resolve, reject) => {
       let settled = false;
       let abortRequest;
