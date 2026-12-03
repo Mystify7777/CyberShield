@@ -203,11 +203,24 @@ export const readResponseTextWithLimit = async (
   }
 
   if (!response.body?.getReader) {
-    const text = await response.text();
-    if (Buffer.byteLength(text, "utf8") > maxBytes) {
-      throw new Error("Response exceeds TrustScan response size limit");
+    if (typeof response.text === "function") {
+      const text = await response.text();
+      if (Buffer.byteLength(text, "utf8") > maxBytes) {
+        throw new Error("Response exceeds TrustScan response size limit");
+      }
+      return text;
     }
-    return text;
+
+    if (typeof response.json === "function") {
+      const payload = await response.json();
+      const text = JSON.stringify(payload);
+      if (Buffer.byteLength(text, "utf8") > maxBytes) {
+        throw new Error("Response exceeds TrustScan response size limit");
+      }
+      return text;
+    }
+
+    throw new Error("Response body is unavailable");
   }
 
   const reader = response.body.getReader();
