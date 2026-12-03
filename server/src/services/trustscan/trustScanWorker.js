@@ -117,6 +117,14 @@ const markJobFailed = async (jobId, error) => {
   );
 };
 
+const scheduleRetry = (jobId) => {
+  setTimeout(() => {
+    processTrustScanJob(jobId).catch((error) => {
+      console.error("TRUSTSCAN RETRY FAILED", error);
+    });
+  }, RETRY_DELAY_MS);
+};
+
 export const processTrustScanJob = async (jobId) => {
   const job = await claimTrustScanJob(jobId);
 
@@ -138,7 +146,10 @@ export const processTrustScanJob = async (jobId) => {
     await markJobCompleted(job._id);
     return report;
   } catch (error) {
-    await markJobFailed(job._id, error);
+    const failedJob = await markJobFailed(job._id, error);
+    if (failedJob?.nextAttemptAt) {
+      scheduleRetry(job._id);
+    }
     throw error;
   }
 };
