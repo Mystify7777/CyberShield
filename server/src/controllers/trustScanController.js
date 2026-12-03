@@ -147,24 +147,29 @@ export const createTrustScan = asyncHandler(async (req, res) => {
 });
 
 export const getTrustScanById = asyncHandler(async (req, res) => {
-  const job = await TrustScanJob.findOne({
-    _id: req.params.id,
-    userId: req.user._id
-  }).lean();
+  try {
+    const job = await TrustScanJob.findOne({
+      _id: req.params.id,
+      userId: req.user._id
+    }).lean();
 
-  if (!job) {
-    return sendError(res, 404, "TrustScan job not found");
+    if (!job) {
+      return sendError(res, 404, "TrustScan job not found");
+    }
+
+    const report = await TrustScanReport.findOne({
+      jobId: job._id,
+      userId: req.user._id
+    }).lean();
+
+    return sendSuccess(res, {
+      job,
+      report
+    });
+  } catch (error) {
+    console.error("TRUSTSCAN STATUS READ FAILED", error);
+    return sendError(res, 500, "Unable to retrieve TrustScan status");
   }
-
-  const report = await TrustScanReport.findOne({
-    jobId: job._id,
-    userId: req.user._id
-  }).lean();
-
-  return sendSuccess(res, {
-    job,
-    report
-  });
 });
 
 export const getTrustScanHistory = asyncHandler(async (req, res) => {
