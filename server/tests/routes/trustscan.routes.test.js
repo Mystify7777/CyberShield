@@ -1026,3 +1026,5 @@ describe("TrustScan Routes", () => {
   });
 
 });
+
+});
