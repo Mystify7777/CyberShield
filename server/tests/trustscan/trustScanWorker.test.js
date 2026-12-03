@@ -6,8 +6,7 @@ const mocks = vi.hoisted(() => ({
   jobFind: vi.fn(),
   reportFindOneAndUpdate: vi.fn(),
   reportFindOne: vi.fn(),
-  buildTrustScanReportPayload: vi.fn(),
-  enqueueTrustScanJob: vi.fn()
+  buildTrustScanReportPayload: vi.fn()
 }));
 
 vi.mock("../../src/models/TrustScanJob.js", () => ({
@@ -27,10 +26,6 @@ vi.mock("../../src/models/TrustScanReport.js", () => ({
 
 vi.mock("../../src/services/trustscan/constants.js", () => ({
   MOCK_SCAN_DURATION_MS: 0
-}));
-
-vi.mock("../../src/services/trustscan/trustScanWorker.js", () => ({
-  enqueueTrustScanJob: mocks.enqueueTrustScanJob
 }));
 
 vi.mock("../../src/services/trustscan/reportBuilder.js", () => ({
