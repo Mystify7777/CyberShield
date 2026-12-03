@@ -146,7 +146,7 @@ describe("TrustScan worker", () => {
     mocks.jobFindById.mockResolvedValue(job);
 
     await expect(processTrustScanJob("job_persist_failure")).rejects.toThrow(
-      "duplicate report write"
+      "TrustScan report persistence failed"
     );
 
     expect(mocks.jobFindOneAndUpdate.mock.calls[1][1].$set.status).toBe("failed");
