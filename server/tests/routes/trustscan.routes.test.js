@@ -528,7 +528,7 @@ describe("TrustScan Routes", () => {
         status: "queued"
       });
       expect(res.body.data.report).toBeNull();
-      expect(res.body.data.job).not.toHaveProperty("leaseToken");
+      expect(mocks.jobFindOne.mock.results[0].value.select).toHaveBeenCalledWith("-leaseToken");
       expect(mocks.runSslTlsCheck).not.toHaveBeenCalled();
       expect(mocks.checkSecurityHeaders).not.toHaveBeenCalled();
       expect(mocks.checkDomainSignals).not.toHaveBeenCalled();
