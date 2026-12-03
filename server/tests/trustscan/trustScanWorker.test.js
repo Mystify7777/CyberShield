@@ -90,6 +90,32 @@ describe("TrustScan worker", () => {
     );
   });
 
+  it("allows only one concurrent worker to claim a job", async () => {
+    const claimedJob = {
+      _id: "job_concurrent",
+      status: "running",
+      attempts: 1
+    };
+
+    mocks.jobFindOneAndUpdate
+      .mockResolvedValueOnce(claimedJob)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ _id: "job_concurrent", status: "completed" });
+    mocks.reportFindOneAndUpdate.mockResolvedValue({
+      _id: "report_1",
+      jobId: "job_concurrent"
+    });
+
+    const results = await Promise.all([
+      processTrustScanJob("job_concurrent"),
+      processTrustScanJob("job_concurrent")
+    ]);
+
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(mocks.buildTrustScanReportPayload).toHaveBeenCalledTimes(1);
+    expect(mocks.reportFindOneAndUpdate).toHaveBeenCalledTimes(1);
+  });
+
   it("does not execute when another worker already owns the job", async () => {
     mocks.jobFindOneAndUpdate.mockResolvedValue(null);
 
