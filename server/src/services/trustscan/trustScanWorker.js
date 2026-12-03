@@ -302,7 +302,13 @@ export const processTrustScanJob = async (jobId) => {
       throw new Error("TrustScan job ownership lost before report persistence");
     }
 
-    const report = await persistReportIdempotently(payload);
+    let report;
+
+    try {
+      report = await persistReportIdempotently(payload);
+    } catch (error) {
+      throw new Error("TrustScan report persistence failed", { cause: error });
+    }
 
     if (!report) {
       throw new Error("TrustScan report persistence failed");
