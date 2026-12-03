@@ -366,7 +366,10 @@ describe("TrustScan Routes", () => {
         }))
       };
 
-      mocks.jobFindOne.mockReturnValue({ lean: vi.fn().mockResolvedValue(runningJob) });
+      mocks.jobFindOne.mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockResolvedValue(runningJob)
+      });
       mocks.reportFindOne.mockReturnValue({ lean: vi.fn().mockResolvedValue(null) });
 
       const res = await request(app)
@@ -398,7 +401,10 @@ describe("TrustScan Routes", () => {
         verdict: "SAFE"
       };
 
-      mocks.jobFindOne.mockReturnValue({ lean: vi.fn().mockResolvedValue(completedJob) });
+      mocks.jobFindOne.mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockResolvedValue(completedJob)
+      });
       mocks.reportFindOne.mockReturnValue({ lean: vi.fn().mockResolvedValue(report) });
 
       const res = await request(app)
@@ -416,7 +422,10 @@ describe("TrustScan Routes", () => {
     });
 
     it("returns 404 when job is not found for current user", async () => {
-      mocks.jobFindOne.mockReturnValue({ lean: vi.fn().mockResolvedValue(null) });
+      mocks.jobFindOne.mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockResolvedValue(null)
+      });
 
       const res = await request(app)
         .get("/api/trustscan/unknown")
@@ -428,7 +437,10 @@ describe("TrustScan Routes", () => {
     });
 
     it("handles bad id errors cleanly", async () => {
-      mocks.jobFindOne.mockReturnValue({ lean: vi.fn().mockRejectedValue(new Error("Cast to ObjectId failed")) });
+      mocks.jobFindOne.mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockRejectedValue(new Error("Cast to ObjectId failed"))
+      });
 
       const res = await request(app)
         .get("/api/trustscan/not-a-valid-id")
@@ -497,6 +509,7 @@ describe("TrustScan Routes", () => {
       };
 
       mocks.jobFindOne.mockReturnValue({
+        select: vi.fn().mockReturnThis(),
         lean: vi.fn().mockResolvedValue(job)
       });
       mocks.reportFindOne.mockReturnValue({
