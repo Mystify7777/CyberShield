@@ -110,6 +110,10 @@ const safePrimaryLookup = async (hostname, signal) => {
       errorCode: null
     };
   } catch (error) {
+    if (signal?.aborted) {
+      throw getAbortReason(signal);
+    }
+
     const errorCode = typeof error?.code === "string" ? error.code : null;
     const isTimeout = ["TIMEOUT", "ETIMEDOUT", "EAI_AGAIN"].includes(errorCode) ||
       /timed out|timeout/i.test(error?.message || "");
@@ -143,6 +147,10 @@ const safeDnsLookup = async (lookupMethod, hostname, signal) => {
       errorCode: null
     };
   } catch (error) {
+    if (signal?.aborted) {
+      throw getAbortReason(signal);
+    }
+
     const errorCode = typeof error?.code === "string" ? error.code : null;
     const isTimeout = ["TIMEOUT", "ETIMEDOUT", "EAI_AGAIN"].includes(errorCode) ||
       /timed out|timeout/i.test(error?.message || "");
