@@ -352,6 +352,9 @@ describe("TrustScan Routes", () => {
       mocks.jobFindOne.mockReturnValue({
         lean: vi.fn().mockResolvedValue(runningJob)
       });
+      mocks.reportFindOne.mockReturnValue({
+        lean: vi.fn().mockResolvedValue(null)
+      });
 
       const res = await request(app)
         .get("/api/trustscan/job_running")
