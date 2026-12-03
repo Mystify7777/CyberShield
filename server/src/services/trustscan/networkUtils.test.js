@@ -3,6 +3,7 @@ import {
   AsyncSemaphore,
   createChildAbortController,
   fetchJsonWithBounds,
+  readResponseTextWithLimit,
   TrustScanAbortError,
   withTimeout
 } from "./networkUtils.js";
@@ -185,9 +186,7 @@ describe("TrustScan network bounds", () => {
       body: { getReader: () => reader }
     };
 
-    const promise = import("./networkUtils.js").then(({ readResponseTextWithLimit }) =>
-      readResponseTextWithLimit(response, 1024, controller.signal)
-    );
+    const promise = readResponseTextWithLimit(response, 1024, controller.signal);
 
     controller.abort(new TrustScanAbortError("body cancelled"));
 
@@ -198,6 +197,51 @@ describe("TrustScan network bounds", () => {
     expect(reader.cancel).toHaveBeenCalledTimes(1);
     expect(readPending).toBe(false);
     expect(reader.releaseLock).toHaveBeenCalledTimes(1);
+  });
+
+
+  it("keeps all eight outbound permits occupied while response bodies stall", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi.fn().mockImplementation(async () => ({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      body: {
+        getReader: () => ({
+          read: () => new Promise(() => {}),
+          cancel: vi.fn().mockResolvedValue(undefined),
+          releaseLock: vi.fn()
+        })
+      }
+    }));
+
+    vi.stubGlobal("fetch", fetchMock);
+
+    const stalled = Array.from({ length: 8 }, () =>
+      fetchJsonWithBounds("https://example.test", {}, {
+        signal: controller.signal,
+        timeoutMs: 1000
+      })
+    );
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const ninth = fetchJsonWithBounds("https://example.test", {}, {
+      signal: controller.signal,
+      timeoutMs: 20
+    });
+
+    await expect(ninth).rejects.toMatchObject({
+      code: "ERR_TRUSTSCAN_ABORTED"
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(8);
+
+    controller.abort(new TrustScanAbortError("cancel stalled bodies"));
+
+    await Promise.allSettled(stalled);
+    vi.unstubAllGlobals();
   });
 
   it("rejects oversized fetch responses before JSON parsing", async () => {
