@@ -25,7 +25,15 @@ const TRUSTSCAN_CACHE_TTL_MS = 10 * 60 * 1000;
 const signalCache = new Map();
 const trustScanExecutionSemaphore = new AsyncSemaphore(TRUSTSCAN_MAX_CONCURRENT_SCANS);
 
-const getCacheKey = (url) => url.toLowerCase();
+const getCacheKey = (url) => {
+  try {
+    const parsed = new URL(url);
+    parsed.hash = "";
+    return parsed.toString();
+  } catch {
+    return url;
+  }
+};
 
 const getCachedSignals = (url) => {
   const entry = signalCache.get(getCacheKey(url));
@@ -160,28 +168,39 @@ const getSafeReputationResult = (result, url) => ({
 const executeSignals = async (job) => {
   const cached = getCachedSignals(job.url);
   if (cached) {
-    return {
+    const cachedSignals = {
       ...cached,
+      ssl: { ...cached.ssl },
+      headers: { ...cached.headers },
+      domain: { ...cached.domain },
+      reputation: {
+        ...cached.reputation,
+        checkedUrl: job.url
+      }
+    };
+
+    return {
+      ...cachedSignals,
       scanEvidence: [
         buildCachedEvidence({
           key: "ssl",
           label: "TLS handshake",
-          result: cached.ssl
+          result: cachedSignals.ssl
         }),
         buildCachedEvidence({
           key: "headers",
           label: "Headers analyzed",
-          result: cached.headers
+          result: cachedSignals.headers
         }),
         buildCachedEvidence({
           key: "dns",
           label: "DNS resolved",
-          result: cached.domain
+          result: cachedSignals.domain
         }),
         buildCachedEvidence({
           key: "reputation",
           label: "Reputation source",
-          result: cached.reputation
+          result: cachedSignals.reputation
         })
       ]
     };
