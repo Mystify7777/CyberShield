@@ -120,15 +120,13 @@ export const createTrustScan = asyncHandler(async (req, res) => {
   const existingJob = await TrustScanJob.findOne({
     userId: req.user._id,
     normalizedDomain: normalized.normalizedDomain,
-    status: "running",
+    status: { $in: ["queued", "running"] },
     createdAt: { $gte: new Date(Date.now() - 30 * 1000) } // within last 30 seconds
   });
 
   if (existingJob) {
     return sendError(res, 409, "A scan for this URL is already in progress");
   }
-
-  const now = new Date();
 
   const job = await TrustScanJob.create({
     userId: req.user._id,
