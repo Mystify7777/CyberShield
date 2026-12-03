@@ -35,8 +35,7 @@ const trustScanJobSchema = new mongoose.Schema(
     },
     leaseToken: {
       type: String,
-      default: null,
-      select: false
+      default: null
     },
     startedAt: {
       type: Date,
