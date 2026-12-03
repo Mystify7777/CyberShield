@@ -1,14 +1,20 @@
 import { promises as dns } from "dns";
-import { withTimeout } from "./networkUtils.js";
+import {
+  withOutboundSlot,
+  withTimeout
+} from "./networkUtils.js";
 import { lookupDomainAgeDays } from "./rdapService.js";
 import { getRegistrableDomain, normalizeTarget } from "./urlUtils.js";
 
 const DNS_TIMEOUT_MS = 3500;
 const NX_DOMAIN_ERROR_CODES = new Set(["ENOTFOUND", "ENODATA", "EAI_NONAME"]);
 
-const safePrimaryLookup = async (hostname) => {
+const safePrimaryLookup = async (hostname, signal) => {
   try {
-    const result = await withTimeout(dns.lookup(hostname, { all: true }), DNS_TIMEOUT_MS);
+    const result = await withOutboundSlot(
+      () => withTimeout(dns.lookup(hostname, { all: true }), DNS_TIMEOUT_MS, signal),
+      signal
+    );
     const addresses = Array.isArray(result) ? result : result ? [result] : [];
 
     return {
@@ -31,9 +37,12 @@ const safePrimaryLookup = async (hostname) => {
   }
 };
 
-const safeDnsLookup = async (lookupPromise) => {
+const safeDnsLookup = async (lookupPromise, signal) => {
   try {
-    const records = await withTimeout(lookupPromise, DNS_TIMEOUT_MS);
+    const records = await withOutboundSlot(
+      () => withTimeout(lookupPromise, DNS_TIMEOUT_MS, signal),
+      signal
+    );
     return {
       records: Array.isArray(records) ? records : [],
       errorType: null,
@@ -51,14 +60,14 @@ const safeDnsLookup = async (lookupPromise) => {
   }
 };
 
-const getDnsRecords = async (hostname) => {
+const getDnsRecords = async (hostname, signal) => {
   const lookupDomain = getRegistrableDomain(hostname) || hostname;
 
   const [lookupResult, mxResult, nsResult, ageDays] = await Promise.all([
-    safePrimaryLookup(hostname),
-    safeDnsLookup(dns.resolveMx(lookupDomain)),
-    safeDnsLookup(dns.resolveNs(lookupDomain)),
-    lookupDomainAgeDays(lookupDomain)
+    safePrimaryLookup(hostname, signal),
+    safeDnsLookup(dns.resolveMx(lookupDomain), signal),
+    safeDnsLookup(dns.resolveNs(lookupDomain), signal),
+    lookupDomainAgeDays(lookupDomain, signal)
   ]);
 
   const lookupAddresses = lookupResult.addresses;
@@ -83,10 +92,10 @@ const getDnsRecords = async (hostname) => {
   };
 };
 
-export const checkDomainSignals = async (rawUrl) => {
+export const checkDomainSignals = async (rawUrl, signal) => {
   try {
     const { hostname } = normalizeTarget(rawUrl);
-    const records = await getDnsRecords(hostname);
+    const records = await getDnsRecords(hostname, signal);
 
     let scoreDelta = 0;
 
@@ -154,11 +163,13 @@ export const checkDomainSignals = async (rawUrl) => {
       mx: false,
       ageDays: null,
       nameservers: 0,
-      scoreDelta: -55,
-      grade: "Broken",
+      scoreDelta: 0,
+      grade: "Neutral",
       checkedDomain: null,
       error: error.message || "Domain signal check failed",
-      reason: "network_error"
+      reason: error?.code === "ERR_TRUSTSCAN_ABORTED" || error?.name === "AbortError"
+        ? "timeout"
+        : "network_error"
     };
   }
 };
