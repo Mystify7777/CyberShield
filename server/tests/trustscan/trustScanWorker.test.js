@@ -262,6 +262,58 @@ describe("TrustScan worker", () => {
     });
   });
 
+  it("reconciles a persisted report after completion transition failure", async () => {
+    const firstJob = {
+      _id: "job_reconcile",
+      status: "running",
+      attempts: 1,
+      leaseToken: "lease-first"
+    };
+    const retryJob = {
+      _id: "job_reconcile",
+      status: "running",
+      attempts: 2,
+      leaseToken: "lease-second"
+    };
+    const report = {
+      _id: "report_reconcile",
+      jobId: "job_reconcile"
+    };
+
+    mocks.jobFindOneAndUpdate
+      .mockResolvedValueOnce(firstJob)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        _id: "job_reconcile",
+        status: "failed",
+        nextAttemptAt: new Date(Date.now() + 5_000)
+      })
+      .mockResolvedValueOnce(retryJob)
+      .mockResolvedValueOnce({
+        _id: "job_reconcile",
+        status: "completed"
+      });
+
+    mocks.reportFindOne
+      .mockReturnValueOnce(queryResult(null))
+      .mockReturnValueOnce(queryResult(report));
+    mocks.jobFindOne
+      .mockReturnValueOnce(queryResult(firstJob))
+      .mockReturnValueOnce(queryResult(firstJob));
+    mocks.reportFindOneAndUpdate.mockResolvedValue(report);
+
+    await expect(processTrustScanJob("job_reconcile")).rejects.toThrow(
+      "TrustScan job completion transition failed"
+    );
+
+    const recovered = await processTrustScanJob("job_reconcile");
+
+    expect(recovered).toEqual(report);
+    expect(mocks.buildTrustScanReportPayload).toHaveBeenCalledTimes(1);
+    expect(mocks.reportFindOneAndUpdate).toHaveBeenCalledTimes(1);
+    expect(mocks.jobFindOneAndUpdate).toHaveBeenCalledTimes(5);
+  });
+
   it("preserves the original execution error when failure-state persistence fails", async () => {
     const job = {
       _id: "job_failure_state",
