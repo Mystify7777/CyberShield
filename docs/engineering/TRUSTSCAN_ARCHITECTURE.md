@@ -46,10 +46,15 @@
 - optional cache (Redis planned) for hot lookups and throttling support
 
 ## Reliability Considerations
-- atomic job claiming prevents duplicate worker execution
+- atomic job claiming uses a per-attempt lease token
+- lease heartbeats prevent healthy long-running jobs from being reclaimed as stale
+- ownership-checked completion/failure transitions prevent a replaced worker from changing lifecycle state
 - unique report index on jobId prevents duplicate persisted reports
 - idempotent report upsert allows safe worker retries
+- persisted reports are reconciled before retry execution
 - queued/running/failed jobs are recovered on process restart
+- bounded recovery batches and dispatch concurrency prevent backlog fan-out
+- periodic recovery plus durable retry wakeups prevent future retries from disappearing after restart
 - retries for transient external lookup failures
 - per-check timeout guards plus a scan-level deadline
 - bounded outbound concurrency to protect sockets, DNS, and upstream quotas
