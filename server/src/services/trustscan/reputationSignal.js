@@ -1,4 +1,8 @@
 import { normalizeTarget } from "./urlUtils.js";
+import {
+  fetchJsonWithBounds,
+  TRUSTSCAN_MAX_RESPONSE_BYTES
+} from "./networkUtils.js";
 
 const GOOGLE_SAFE_BROWSING_SOURCE = "Google Safe Browsing";
 const GOOGLE_SAFE_BROWSING_ENDPOINT = "https://safebrowsing.googleapis.com/v4/threatMatches:find";
@@ -22,7 +26,7 @@ const buildRequestBody = (url) => ({
   }
 });
 
-export const checkReputationSignals = async (rawUrl) => {
+export const checkReputationSignals = async (rawUrl, signal) => {
   try {
     const { url } = normalizeTarget(rawUrl);
     const apiKey = process.env.GOOGLE_SAFE_BROWSING_API_KEY;
@@ -39,14 +43,21 @@ export const checkReputationSignals = async (rawUrl) => {
       };
     }
 
-    const response = await fetch(`${GOOGLE_SAFE_BROWSING_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json"
+    const response = await fetchJsonWithBounds(
+      `${GOOGLE_SAFE_BROWSING_ENDPOINT}?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json"
+        },
+        body: JSON.stringify(buildRequestBody(url))
       },
-      body: JSON.stringify(buildRequestBody(url)),
-      signal: AbortSignal.timeout(REPUTATION_TIMEOUT_MS)
-    });
+      {
+        signal,
+        timeoutMs: REPUTATION_TIMEOUT_MS,
+        maxResponseBytes: TRUSTSCAN_MAX_RESPONSE_BYTES
+      }
+    );
 
     if (!response.ok) {
       return {
@@ -92,7 +103,9 @@ export const checkReputationSignals = async (rawUrl) => {
       grade: "Unknown",
       checkedUrl: null,
       detail: "Reputation lookup failed.",
-      reason: "network_error",
+      reason: error?.code === "ERR_TRUSTSCAN_ABORTED" || error?.name === "AbortError"
+        ? "timeout"
+        : "network_error",
       error: error.message || "Reputation lookup failed"
     };
   }
