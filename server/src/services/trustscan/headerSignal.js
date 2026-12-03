@@ -1,7 +1,6 @@
 import http from "http";
 import https from "https";
 import {
-  createChildAbortController,
   withOutboundSlot
 } from "./networkUtils.js";
 import {
@@ -26,6 +25,7 @@ const requestHeaders = async (method, target, redirectCount = 0, signal) => {
 
   const response = await withOutboundSlot(
     () => new Promise((resolve, reject) => {
+      let abortRequest;
       const request = client.request(
         {
           method,
@@ -42,10 +42,14 @@ const requestHeaders = async (method, target, redirectCount = 0, signal) => {
         }
       );
 
-      const abortRequest = () => {
+      abortRequest = () => {
         request.destroy(signal?.reason instanceof Error
           ? signal.reason
           : new Error("Header request aborted"));
+      };
+
+      const cleanupAbortListener = () => {
+        signal?.removeEventListener("abort", abortRequest);
       };
 
       if (signal?.aborted) {
@@ -59,7 +63,11 @@ const requestHeaders = async (method, target, redirectCount = 0, signal) => {
         request.destroy(new Error("Header request timed out"));
       });
 
-      request.on("error", reject);
+      request.on("error", (error) => {
+        cleanupAbortListener();
+        reject(error);
+      });
+      request.on("response", cleanupAbortListener);
       request.end();
     }),
     signal
