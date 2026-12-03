@@ -31,11 +31,21 @@ export class TrustScanAbortError extends Error {
   }
 }
 
-const getAbortReason = (signal) => (
-  signal?.reason instanceof Error
-    ? signal.reason
-    : new TrustScanAbortError()
-);
+const getAbortReason = (signal) => {
+  const reason = signal?.reason;
+
+  if (
+    reason instanceof TrustScanAbortError ||
+    reason?.code === "ERR_TRUSTSCAN_ABORTED" ||
+    reason?.name === "AbortError"
+  ) {
+    return reason;
+  }
+
+  return new TrustScanAbortError(
+    reason?.message || "TrustScan operation aborted"
+  );
+};
 
 export const createChildAbortController = (parentSignal, timeoutMs) => {
   const controller = new AbortController();
