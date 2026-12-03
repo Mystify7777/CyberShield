@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   Resolver: vi.fn(),
+  resolver: null,
   withOutboundSlot: vi.fn(),
   lookupDomainAgeDays: vi.fn(),
   normalizeTarget: vi.fn(),
@@ -43,7 +44,8 @@ describe("checkDomainSignals", () => {
       cancel: vi.fn()
     };
 
-    mocks.Resolver.mockImplementation(() => resolver);
+    mocks.resolver = resolver;
+    mocks.Resolver.mockImplementation(() => mocks.resolver);
     mocks.lookupDomainAgeDays.mockResolvedValue({
       ageDays: null,
       reason: "not_found"
@@ -51,7 +53,7 @@ describe("checkDomainSignals", () => {
   });
 
   it("marks domain resolved when DNS succeeds", async () => {
-    const resolver = mocks.Resolver.mock.results[0]?.value;
+    const resolver = mocks.resolver;
     resolver?.resolve4.mockResolvedValue(["1.2.3.4"]);
     resolver?.resolveMx.mockResolvedValue([
       { exchange: "mail.example.com", priority: 10 }
@@ -74,7 +76,7 @@ describe("checkDomainSignals", () => {
   });
 
   it("returns neutral when local resolver is unavailable", async () => {
-    const resolver = mocks.Resolver.mock.results[0].value;
+    const resolver = mocks.resolver;
     resolver.resolve4.mockRejectedValue(
       Object.assign(new Error("Operation timed out"), { code: "TIMEOUT" })
     );
