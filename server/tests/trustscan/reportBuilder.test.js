@@ -68,12 +68,17 @@ describe("TrustScan report builder cache", () => {
   });
 
   it("reuses signal cache but creates distinct job payloads", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-03T10:00:00.000Z"));
+
     const first = await buildTrustScanReportPayload({
       _id: "job_1",
       userId: "user_1",
       url: "https://example.com/",
       normalizedDomain: "example.com"
     });
+
+    vi.advanceTimersByTime(1000);
 
     const second = await buildTrustScanReportPayload({
       _id: "job_2",
@@ -99,6 +104,8 @@ describe("TrustScan report builder cache", () => {
 
     expect(second.scanEvidence[0].message).not.toBe("mutated");
     expect(second.factors[0].detail).not.toBe("mutated");
+
+    vi.useRealTimers();
   });
 
   it("does not collapse case-sensitive URL paths into the same cache entry", async () => {
