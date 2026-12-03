@@ -37,12 +37,13 @@ const safePrimaryLookup = async (hostname, signal) => {
   }
 };
 
-const safeDnsLookup = async (lookupPromise, signal) => {
+const safeDnsLookup = async (lookupFactory, signal) => {
   try {
     const records = await withOutboundSlot(
-      () => withTimeout(lookupPromise, DNS_TIMEOUT_MS, signal),
+      () => withTimeout(lookupFactory(), DNS_TIMEOUT_MS, signal),
       signal
     );
+
     return {
       records: Array.isArray(records) ? records : [],
       errorType: null,
@@ -65,8 +66,8 @@ const getDnsRecords = async (hostname, signal) => {
 
   const [lookupResult, mxResult, nsResult, ageDays] = await Promise.all([
     safePrimaryLookup(hostname, signal),
-    safeDnsLookup(dns.resolveMx(lookupDomain), signal),
-    safeDnsLookup(dns.resolveNs(lookupDomain), signal),
+    safeDnsLookup(() => dns.resolveMx(lookupDomain), signal),
+    safeDnsLookup(() => dns.resolveNs(lookupDomain), signal),
     lookupDomainAgeDays(lookupDomain, signal)
   ]);
 
