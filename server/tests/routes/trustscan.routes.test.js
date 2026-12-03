@@ -505,6 +505,7 @@ describe("TrustScan Routes", () => {
         _id: "job_read_only",
         userId,
         status: "queued",
+        leaseToken: "secret-lease-token",
         url: "https://example.com/",
         normalizedDomain: "example.com"
       };
