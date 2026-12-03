@@ -279,7 +279,7 @@ describe("TrustScan Routes", () => {
     it("returns 201 and job payload for authenticated valid URL", async () => {
       mocks.jobCreate.mockResolvedValue({
         _id: "job_1",
-        status: "running",
+        status: "queued",
         url: "https://example.com/",
         normalizedDomain: "example.com"
       });
@@ -350,6 +350,7 @@ describe("TrustScan Routes", () => {
       };
 
       mocks.jobFindOne.mockReturnValue({ lean: vi.fn().mockResolvedValue(runningJob) });
+      mocks.reportFindOne.mockReturnValue({ lean: vi.fn().mockResolvedValue(null) });
 
       const res = await request(app)
         .get("/api/trustscan/job_running")
@@ -375,11 +376,9 @@ describe("TrustScan Routes", () => {
       };
 
       const report = {
-        toObject: vi.fn(() => ({
-          jobId: "job_completed",
-          score: 86,
-          verdict: "SAFE"
-        }))
+        jobId: "job_completed",
+        score: 86,
+        verdict: "SAFE"
       };
 
       mocks.jobFindOne.mockReturnValue({ lean: vi.fn().mockResolvedValue(completedJob) });
