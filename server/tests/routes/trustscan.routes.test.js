@@ -280,6 +280,7 @@ describe("TrustScan Routes", () => {
       mocks.jobCreate.mockResolvedValue({
         _id: "job_1",
         status: "queued",
+        leaseToken: "secret-lease-token",
         url: "https://example.com/",
         normalizedDomain: "example.com"
       });
@@ -526,6 +527,7 @@ describe("TrustScan Routes", () => {
         status: "queued"
       });
       expect(res.body.data.report).toBeNull();
+      expect(res.body.data.job).not.toHaveProperty("leaseToken");
       expect(mocks.runSslTlsCheck).not.toHaveBeenCalled();
       expect(mocks.checkSecurityHeaders).not.toHaveBeenCalled();
       expect(mocks.checkDomainSignals).not.toHaveBeenCalled();
