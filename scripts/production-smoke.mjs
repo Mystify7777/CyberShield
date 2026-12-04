@@ -233,16 +233,14 @@ checks.push(await run("report evidence delivery", async () => {
   expectStatus(response, [200], "Report evidence");
 
   const contentType = response.headers.get("content-type") || "";
-  if (!/^image\/(jpeg|png|gif|webp)$/i.test(contentType) && !/application\/pdf/i.test(contentType)) {
-    throw new Error(`Report evidence: unsupported or missing content type ${contentType || "(missing)"}`);
+  if (!/application\\/pdf/i.test(contentType)) {
+    throw new Error(`Report evidence: expected application/pdf, received ${contentType || "(missing)"}`);
   }
 
   const bytes = new Uint8Array(await response.arrayBuffer());
   if (!bytes.length) throw new Error("Report evidence: response body is empty");
-  if (/application\/pdf/i.test(contentType)) {
-    const signature = new TextDecoder().decode(bytes.slice(0, 5));
-    assert.equal(signature, "%PDF-", "Report evidence: PDF signature is invalid");
-  }
+  const signature = new TextDecoder().decode(bytes.slice(0, 5));
+  assert.equal(signature, "%PDF-", "Report evidence: PDF signature is invalid");
 }));
 
 checks.push(await run("TrustScan create, status, and report retrieval", async () => {
