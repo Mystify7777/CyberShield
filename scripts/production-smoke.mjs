@@ -233,7 +233,7 @@ checks.push(await run("report evidence delivery", async () => {
   expectStatus(response, [200], "Report evidence");
 
   const contentType = response.headers.get("content-type") || "";
-  if (!/application\\/pdf/i.test(contentType)) {
+  if (!contentType.toLowerCase().includes("application/pdf")) {
     throw new Error(`Report evidence: expected application/pdf, received ${contentType || "(missing)"}`);
   }
 
