@@ -250,8 +250,7 @@ checks.push(await run("TrustScan create, status, and report retrieval", async ()
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${accessToken}`,
-      Cookie: refreshCookie
+      Authorization: `Bearer ${accessToken}`
     },
     body: JSON.stringify({ url: trustScanUrl })
   });
@@ -268,8 +267,7 @@ checks.push(await run("TrustScan create, status, and report retrieval", async ()
   while (Date.now() < deadline) {
     const statusResponse = await request(`/api/trustscan/${encodeURIComponent(created.jobId)}`, {
       headers: {
-        Authorization: `Bearer ${accessToken}`,
-        Cookie: refreshCookie
+        Authorization: `Bearer ${accessToken}`
       }
     });
     expectStatus(statusResponse, [200], "TrustScan status");
