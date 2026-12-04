@@ -4,7 +4,7 @@ The production smoke suite runs against the **frontend origin**, not the Render 
 
 ## Automated trigger
 
-`.github/workflows/production-smoke.yml` listens for successful GitHub deployment-status events whose deployment environment is `Production` (and supports manual `workflow_dispatch`). The suite is independent of the Vercel build result. A Vercel deployment can be Ready while this workflow fails.
+`.github/workflows/production-smoke.yml` validates the smoke script syntax on pull requests, listens for successful GitHub deployment-status events whose deployment environment is `Production`, and supports manual `workflow_dispatch`. The suite is independent of the Vercel build result. A Vercel deployment can be Ready while this workflow fails.
 
 For Vercel deployment events to trigger the workflow, the GitHub repository must receive Vercel deployment-status events. If the integration does not emit them, run the workflow manually with the production frontend origin.
 
