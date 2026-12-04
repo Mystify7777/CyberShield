@@ -1,6 +1,7 @@
 name: Production Smoke Tests
 
 on:
+  pull_request:
   deployment_status:
   workflow_dispatch:
     inputs:
@@ -17,6 +18,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  validate:
+    name: Validate smoke suite syntax
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Check production smoke script syntax
+        run: node --check scripts/production-smoke.mjs
+
   smoke:
     name: Verify deployed production flows
     if: >-
