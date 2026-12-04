@@ -19,10 +19,10 @@ Add these repository **Variables**:
 
 - `CYBERSHIELD_PRODUCTION_URL`: canonical frontend origin, for example `https://cyber-shield-eight.vercel.app`
 - `CYBERSHIELD_SMOKE_IMAGE_PATH`: known, stable image path beginning with `/uploads/`
-- `CYBERSHIELD_SMOKE_EVIDENCE_PATH`: known, stable uploaded report-evidence image or PDF path beginning with `/uploads/`
+- `CYBERSHIELD_SMOKE_EVIDENCE_PATH`: known, stable uploaded report-evidence PDF path beginning with `/uploads/`
 - `CYBERSHIELD_SMOKE_TRUSTSCAN_URL`: stable, public HTTP(S) URL approved for repeated TrustScan runs
 
-The upload fixtures must already exist in the production backend's upload storage and must not be user-private. Do not put credentials, tokens, or signed private URLs in repository variables. Keep the smoke account dedicated to this purpose and grant only ordinary user permissions.
+The image fixture and report-evidence PDF fixture must already exist in the production backend's upload storage and must not be user-private. Do not put credentials, tokens, or signed private URLs in repository variables. Keep the smoke account dedicated to this purpose and grant only ordinary user permissions.
 
 The smoke workflow fails early with the missing variable names if configuration is incomplete. It does not silently skip checks.
 
@@ -33,7 +33,7 @@ The smoke workflow fails early with the missing variable names if configuration 
 3. `/api/ai/predict` reaches the AI service and returns a success envelope with a non-empty prediction label.
 4. Login issues an access token and a refresh cookie with the production cookie attributes. Refresh rotates both token material and access token.
 5. A configured uploaded image resolves through same-origin `/uploads/*`, has an image MIME type, and a non-empty body.
-6. Configured report evidence resolves through same-origin `/uploads/*`; PDF evidence is checked for its PDF signature.
+6. Configured report evidence resolves through same-origin `/uploads/*` as a PDF and is checked for its PDF signature.
 7. TrustScan is created, polled through queued/running to completed, and its private status response and public report response are checked for the report contract.
 
 The suite deliberately does not register accounts, upload new files, submit reports, change moderation state, or call admin endpoints. TrustScan creation is the one persistent test action; use a dedicated smoke account and a stable, low-impact public target.
