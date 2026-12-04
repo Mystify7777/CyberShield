@@ -1,0 +1,64 @@
+name: Production Smoke Tests
+
+on:
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Production frontend origin (for manual runs)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cybershield-production-smoke
+  cancel-in-progress: false
+
+jobs:
+  smoke:
+    name: Verify deployed production flows
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.deployment_status.state == 'success' &&
+        (
+          github.event.deployment.environment == 'Production' ||
+          github.event.deployment.environment == 'production'
+        )
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SMOKE_BASE_URL: ${{ github.event.deployment_status.environment_url || inputs.base_url || vars.CYBERSHIELD_PRODUCTION_URL }}
+      SMOKE_EMAIL: ${{ secrets.CYBERSHIELD_SMOKE_EMAIL }}
+      SMOKE_PASSWORD: ${{ secrets.CYBERSHIELD_SMOKE_PASSWORD }}
+      SMOKE_UPLOAD_IMAGE_PATH: ${{ vars.CYBERSHIELD_SMOKE_IMAGE_PATH }}
+      SMOKE_REPORT_EVIDENCE_PATH: ${{ vars.CYBERSHIELD_SMOKE_EVIDENCE_PATH }}
+      SMOKE_TRUSTSCAN_URL: ${{ vars.CYBERSHIELD_SMOKE_TRUSTSCAN_URL }}
+      SMOKE_REQUEST_TIMEOUT_MS: "20000"
+      SMOKE_TRUSTSCAN_TIMEOUT_MS: "180000"
+      SMOKE_POLL_INTERVAL_MS: "3000"
+
+    steps:
+      - name: Check required production smoke configuration
+        shell: bash
+        run: |
+          missing=()
+          for name in SMOKE_BASE_URL SMOKE_EMAIL SMOKE_PASSWORD SMOKE_UPLOAD_IMAGE_PATH SMOKE_REPORT_EVIDENCE_PATH SMOKE_TRUSTSCAN_URL; do
+            if [ -z "${!name}" ]; then missing+=("$name"); fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            printf 'Missing required smoke configuration: %s\n' "${missing[*]}" >&2
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Run production smoke suite
+        run: node scripts/production-smoke.mjs
