@@ -49,6 +49,10 @@ const request = async (route, options = {}) => {
     }
   });
 
+  if (new URL(response.url).origin !== base.origin) {
+    throw new Error(`Request to ${route} redirected outside the configured frontend origin`);
+  }
+
   return response;
 };
 
@@ -107,7 +111,11 @@ const assertAssetPath = (value, name) => {
   }
 
   const parsed = new URL(value, base);
-  if (parsed.origin !== base.origin || parsed.pathname.split("/").includes("..")) {
+  if (
+    parsed.origin !== base.origin ||
+    (parsed.pathname !== "/uploads" && !parsed.pathname.startsWith("/uploads/")) ||
+    parsed.pathname.split("/").includes("..")
+  ) {
     throw new Error(`${name}: asset path must remain on the frontend origin and within /uploads`);
   }
 
